@@ -116,7 +116,7 @@ struct PhoneAnalysisView: View {
             } label: {
                 HStack(spacing: 5) {
                     Text(period.title)
-                        .font(.system(size: 16, weight: .medium).monospacedDigit())
+                        .font(.system(size: 15.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(canJump ? DS.accentText : DS.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -147,9 +147,9 @@ struct PhoneAnalysisView: View {
             action()
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
-                .frame(width: 32, height: 32)
+                .frame(width: 34, height: 34)
                 .background(DS.tile)
                 .clipShape(Circle())
                 .frame(width: 38, height: 38)
@@ -200,18 +200,18 @@ struct PhoneFocusChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(text)
-                .font(.system(size: 13, weight: .regular).monospacedDigit())
+                .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             if tappable {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(DS.textTertiary)
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 5.5)
+        .padding(.vertical, 5)
         .background(DS.tile)
         .clipShape(Capsule())
     }
@@ -270,7 +270,7 @@ struct PhoneOverviewCard: View {
             }
             .buttonStyle(PressOpacityButtonStyle())
         } content: {
-            LazyVGrid(columns: PhoneCard<EmptyView, EmptyView>.twoColumns, spacing: 7.5) {
+            LazyVGrid(columns: PhoneCard<EmptyView, EmptyView>.twoColumns, spacing: TS.gridGap) {
                 tile(tr("Expense"), summary.expense) { open(tr("Expense"), [.expense]) }
                 tile(tr("Income"), summary.income, color: FlowPalette.income) { open(tr("Income"), [.income]) }
                 tile(tr("Balance"), summary.balance,
@@ -296,24 +296,24 @@ struct PhoneOverviewCard: View {
             Haptics.light()
             action()
         } label: {
-            VStack(alignment: .leading, spacing: 4.5) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 3) {
                     Text(title).lineLimit(1).minimumScaleFactor(0.8)
-                    Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                    Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold).monospacedDigit())
                 }
-                .font(.system(size: 13, weight: .regular).monospacedDigit())
+                .font(.system(size: 12, weight: .regular).monospacedDigit())
                 .foregroundStyle(DS.textSecondary)
                 Text(Fmt.money(value, code, showSign: signed))
-                    .font(DS.money(18.5))
+                    .font(DS.money(18, weight: .semibold))
                     .foregroundStyle(color)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(DS.tile)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
@@ -389,11 +389,11 @@ struct PhoneStatisticsCard: View {
                 asLine.toggle()
             } label: {
                 Image(systemName: asLine ? "chart.bar.xaxis" : "chart.xyaxis.line")
-                    .font(.system(size: 13, weight: .regular).monospacedDigit())
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
                     .foregroundStyle(DS.textSecondary)
-                    .frame(width: 36, height: 30)
+                    .frame(width: 34, height: 28)
                     .background(DS.tile)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: DS.radiusControl, style: .continuous))
             }
             .buttonStyle(PressOpacityButtonStyle())
         } content: {
@@ -581,7 +581,7 @@ struct PhoneCategoriesCard: View {
                 .padding(.bottom, 3)
                 ForEach(Array(stats.enumerated()), id: \.element.id) { rank, stat in
                     if showsAll || rank < Self.collapsedCount {
-                        if rank > 0 { Divider().overlay(DS.border.opacity(0.6)).padding(.leading, 43.5) }
+                        if rank > 0 { Hairline(inset: 46) }
                         row(stat, rank: rank)
                     }
                 }
@@ -625,30 +625,30 @@ struct PhoneCategoriesCard: View {
                     Haptics.light()
                     selection = CategorySelection(name: stat.name, level: level, kind: kind)
                 } label: {
-                    HStack(spacing: 9) {
-                        CategoryIcon(name: stat.name, kind: kind, size: 38.5)
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack(alignment: .firstTextBaseline, spacing: 4.5) {
+                    HStack(spacing: 10) {
+                        CategoryIcon(name: stat.name, kind: kind, size: TS.rowIcon)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Text(CategoryName.label(stat.name))
-                                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                                    .font(.system(size: 14.5, weight: .medium).monospacedDigit())
                                     .foregroundStyle(isHighlighted ? DS.accentText : DS.textPrimary)
                                     .lineLimit(1)
                                 Text(Fmt.percent(stat.share, decimals: 1, showSign: false))
-                                    .font(.system(size: 12.5).monospacedDigit())
+                                    .font(.system(size: 12).monospacedDigit())
                                     .foregroundStyle(DS.textSecondary)
                                     .fixedSize()
                             }
                             GeometryReader { geometry in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(DS.tile)
-                                    Capsule().fill(color).frame(width: max(5, geometry.size.width * stat.share))
+                                    Capsule().fill(color).frame(width: max(4, geometry.size.width * stat.share))
                                 }
                             }
-                            .frame(height: 5)
+                            .frame(height: 4)
                         }
-                        VStack(alignment: .trailing, spacing: 4.5) {
+                        VStack(alignment: .trailing, spacing: 3) {
                             Text(Fmt.money(stat.amount, code))
-                                .font(DS.money(14.5))
+                                .font(DS.money(14.5, weight: .medium))
                                 .foregroundStyle(DS.textPrimary)
                                 .lineLimit(1)
                                 .fixedSize()
@@ -660,12 +660,12 @@ struct PhoneCategoriesCard: View {
                         }
                         if subs.isEmpty {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .regular).monospacedDigit())
+                                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                                 .foregroundStyle(DS.textTertiary)
-                                .frame(width: 20)
+                                .frame(width: 18)
                         }
                     }
-                    .padding(.vertical, 9.5)
+                    .padding(.vertical, 10)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(RowPressButtonStyle())
@@ -678,48 +678,48 @@ struct PhoneCategoriesCard: View {
                         }
                     } label: {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(isOpen ? DS.accentText : DS.textSecondary)
                             .rotationEffect(.degrees(isOpen ? 0 : -90))
-                            .frame(width: 34, height: 44)
+                            .frame(width: 32, height: 40)
                             .background(DS.tile.opacity(isOpen ? 1 : 0.5))
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: DS.radiusControl, style: .continuous))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressOpacityButtonStyle())
                 }
             }
             if isOpen {
-                VStack(spacing: 4.5) {
+                VStack(spacing: 5) {
                     ForEach(subs) { sub in
                         Button {
                             Haptics.light()
                             selection = CategorySelection(name: sub.name, level: .second, kind: kind)
                         } label: {
-                            HStack(spacing: 7.5) {
-                                CategoryIcon(name: sub.name, kind: kind, size: 26.5)
+                            HStack(spacing: 8) {
+                                CategoryIcon(name: sub.name, kind: kind, size: 26)
                                 Text(CategoryName.label(sub.name))
-                                    .font(.system(size: 13, weight: .regular).monospacedDigit())
+                                    .font(.system(size: 13.5, weight: .medium).monospacedDigit())
                                     .foregroundStyle(DS.textPrimary)
                                     .lineLimit(1)
                                 Spacer(minLength: 6)
                                 Text("\(Fmt.money(sub.amount, code)) · \(sub.count) · \(Fmt.percent(sub.share, decimals: 1, showSign: false))")
-                                    .font(.system(size: 12.5, weight: .regular).monospacedDigit())
+                                    .font(.system(size: 12, weight: .regular).monospacedDigit())
                                     .foregroundStyle(DS.textSecondary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
                             }
-                            .padding(.horizontal, 9.5)
+                            .padding(.horizontal, 10)
                             .padding(.vertical, 8)
                             .background(DS.tile)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
                     }
                 }
                 .padding(.leading, 22)
-                .padding(.bottom, 9.5)
+                .padding(.bottom, 10)
                 .transition(.opacity)
             }
         }
@@ -754,8 +754,8 @@ struct PhoneCalloutDonut: View {
     let onSelectSlice: (String) -> Void
     let onCenterTap: () -> Void
 
-    private static let maxCallouts = 9
-    private static let lineGap: CGFloat = 28
+    private static let maxCallouts = 6
+    private static let lineGap: CGFloat = 30
 
     var body: some View {
         GeometryReader { geometry in
@@ -812,7 +812,7 @@ struct PhoneCalloutDonut: View {
                         .font(.system(size: 12, weight: .regular).monospacedDigit())
                         .foregroundStyle(DS.textSecondary)
                         Text(value)
-                            .font(DS.money(16))
+                            .font(DS.money(16, weight: .semibold))
                             .foregroundStyle(DS.textPrimary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
@@ -1024,32 +1024,28 @@ struct PhoneSummaryCard: View {
                     .foregroundStyle(DS.textTertiary)
                     .frame(maxWidth: .infinity, minHeight: 80)
             } else {
-                VStack(spacing: 0) {
-                    Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 12) {
-                        GridRow {
-                            Text(tr("Date")).gridColumnAlignment(.leading)
-                            Text(tr("Expense"))
-                            Text(tr("Income"))
-                            Text(tr("Balance"))
-                        }
-                        .font(.system(size: 12.5, weight: .regular).monospacedDigit())
-                        .foregroundStyle(DS.textSecondary)
-                        line(tr("Total"), summary.expense, summary.income, summary.balance, strong: true)
-                        line(tr("Average"), summary.averageExpense, summary.averageIncome, summary.averageBalance, strong: true)
-                        Divider().overlay(DS.border)
-                        ForEach(rows) { bucket in
-                            line(label(bucket.start), bucket.expense, bucket.income, bucket.balance, strong: false)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    Haptics.light()
-                                    onOpenBucket?(bucket)
-                                }
-                        }
+                Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 11) {
+                    GridRow {
+                        Text(tr("Date")).gridColumnAlignment(.leading)
+                        Text(tr("Expense"))
+                        Text(tr("Income"))
+                        Text(tr("Balance"))
+                    }
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(DS.textTertiary)
+                    Hairline()
+                    line(tr("Total"), summary.expense, summary.income, summary.balance, strong: true)
+                    line(tr("Average"), summary.averageExpense, summary.averageIncome, summary.averageBalance, strong: true)
+                    Hairline()
+                    ForEach(rows) { bucket in
+                        line(label(bucket.start), bucket.expense, bucket.income, bucket.balance, strong: false)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                Haptics.light()
+                                onOpenBucket?(bucket)
+                            }
                     }
                 }
-                .padding(12)
-                .background(DS.tile)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         }
     }
@@ -1066,7 +1062,7 @@ struct PhoneSummaryCard: View {
                 .foregroundStyle(balanceColor ? (balance >= 0 ? FlowPalette.income : FlowPalette.expense)
                                               : DS.textPrimary)
         }
-        .font(.system(size: 11.5, weight: strong ? .medium : .regular).monospacedDigit())
+        .font(.system(size: 12.5, weight: strong ? .semibold : .regular).monospacedDigit())
         .lineLimit(1)
         .minimumScaleFactor(0.7)
     }
@@ -1096,7 +1092,7 @@ struct PhoneRangeSheet: View {
         VStack(spacing: 16) {
             ZStack {
                 Text(tr("Custom range"))
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(DS.textPrimary)
                 HStack {
                     Button(tr("Cancel")) { dismiss() }
@@ -1129,14 +1125,13 @@ struct PhoneRangeSheet: View {
                 DatePicker(tr("Start"), selection: $from, displayedComponents: .date)
                     .padding(.horizontal, 18)
                     .frame(height: 54)
-                Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                Hairline(inset: 18)
                 DatePicker(tr("End"), selection: $to, in: from..., displayedComponents: .date)
                     .padding(.horizontal, 18)
                     .frame(height: 54)
             }
             .tint(DS.accentText)
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+            .surfaceCard(radius: DS.radiusCard)
             .padding(.horizontal, 20)
             Spacer(minLength: 0)
         }
@@ -1201,7 +1196,7 @@ struct PhoneRecordsSheet: View {
         VStack(spacing: 0) {
             ZStack {
                 Text(headerTitle)
-                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                    .font(.system(size: 16, weight: .semibold).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -1209,7 +1204,7 @@ struct PhoneRecordsSheet: View {
                 HStack {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(DS.textPrimary)
                             .frame(width: 34, height: 34)
                             .background(DS.tile)
@@ -1233,10 +1228,9 @@ struct PhoneRecordsSheet: View {
                 VStack(spacing: 0) {
                     RecordList(transactions: shown, showsDate: true, editing: $editing)
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 16)
                 .padding(.vertical, 6)
-                .background(DS.panel)
-                .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                .surfaceCard(radius: DS.radiusCard)
                 .padding(.horizontal, DS.phoneMargin)
                 .padding(.bottom, 28)
             }

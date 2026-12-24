@@ -233,7 +233,7 @@ struct QuickEntryView: View {
     private var names: [String] { stats.categories[kind] ?? [] }
     private func subs(_ parent: String) -> [String] { stats.subcategories[kind]?[parent] ?? [] }
 
-    private static let margin: CGFloat = 10
+    private static let margin: CGFloat = 14
 
     var body: some View {
         VStack(spacing: 0) {
@@ -247,7 +247,7 @@ struct QuickEntryView: View {
             } else {
                 categoryGrid
             }
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 if kind != .transfer { chips }
                 EntryPad(input: input, kind: kind, currency: account?.currencyCode ?? "CNY",
                          date: date, savedCount: savedCount, hint: validationMessage,
@@ -258,10 +258,10 @@ struct QuickEntryView: View {
                          }, onSave: save)
                     .padding(.horizontal, Self.margin)
             }
-            .padding(.top, 6)
-            .padding(.bottom, 8)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
         }
-        .background(DS.bgSecondary.ignoresSafeArea())
+        .background(DS.page.ignoresSafeArea())
         #if os(macOS)
         .frame(width: 460, height: 780)
         #endif
@@ -390,11 +390,10 @@ struct QuickEntryView: View {
         HStack(spacing: 0) {
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 19, weight: .medium).monospacedDigit())
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(DS.bgPrimary))
-                    .overlay(Circle().strokeBorder(DS.border, lineWidth: 1))
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(DS.tile))
                     .contentShape(Circle())
             }
             .buttonStyle(PressOpacityButtonStyle())
@@ -409,28 +408,28 @@ struct QuickEntryView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "calendar")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
                     Text(Fmt.compactDate(date))
-                        .font(.system(size: 15, weight: .medium).monospacedDigit())
+                        .font(.system(size: 14.5, weight: .medium).monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
                 .foregroundStyle(DS.accentText)
                 .padding(.horizontal, 10)
-                .frame(height: 36)
+                .frame(height: 34)
                 .background(Capsule().fill(Calendar.current.isDateInToday(date) ? Color.clear : DS.accentDark))
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressOpacityButtonStyle())
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 18)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
     }
 
     private var kindSwitch: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(Self.kinds, id: \.self) { option in
                 let selected = option == kind
                 Button {
@@ -440,11 +439,11 @@ struct QuickEntryView: View {
                     }
                 } label: {
                     Text(option.displayName)
-                        .font(.system(size: 15, weight: selected ? .semibold : .medium).monospacedDigit())
+                        .font(.system(size: 14, weight: selected ? .semibold : .medium).monospacedDigit())
                         .foregroundStyle(selected ? DS.textPrimary : DS.textSecondary)
                         .fixedSize()
-                        .padding(.horizontal, 13)
-                        .frame(height: 32)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
                         .background(Capsule().fill(selected ? DS.selection : .clear))
                         .contentShape(Capsule())
                 }
@@ -452,8 +451,7 @@ struct QuickEntryView: View {
             }
         }
         .padding(3)
-        .background(Capsule().fill(DS.bgPrimary))
-        .overlay(Capsule().strokeBorder(DS.border, lineWidth: 1))
+        .background(Capsule().fill(DS.tile))
         .fixedSize()
     }
 
@@ -503,12 +501,12 @@ struct QuickEntryView: View {
         let rows = stride(from: 0, to: items.count, by: 5).map { Array(items[$0..<Swift.min($0 + 5, items.count)]) }
         return ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        LazyVGrid(columns: columns, spacing: 18) {
+                        LazyVGrid(columns: columns, spacing: 14) {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, item in
                                 if let name = item {
-                                    categoryCell(name: name, parent: "", selected: category == name, size: 46,
+                                    categoryCell(name: name, parent: "", selected: category == name, size: 42,
                                                  hasChildren: !subs(name).isEmpty) { pick(name) }
                                 } else if hasLoaded {
                                     addCategoryCell
@@ -516,9 +514,9 @@ struct QuickEntryView: View {
                             }
                         }
                         if !category.isEmpty, row.contains(where: { $0 == category }), !subs(category).isEmpty {
-                            LazyVGrid(columns: columns, spacing: 16) {
+                            LazyVGrid(columns: columns, spacing: 14) {
                                 ForEach(subs(category), id: \.self) { name in
-                                    categoryCell(name: name, parent: category, selected: subcategory == name, size: 42,
+                                    categoryCell(name: name, parent: category, selected: subcategory == name, size: 38,
                                                  hasChildren: false) {
                                         noteFocused = false
                                         Haptics.selection()
@@ -527,10 +525,9 @@ struct QuickEntryView: View {
                                 }
                             }
                             .padding(.vertical, 14)
-                            .background(DS.bgPrimary)
-                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(DS.border.opacity(0.6), lineWidth: 1))
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 4)
+                            .surfaceCard(radius: DS.radiusCard)
+                            .padding(.horizontal, 4)
                             .id("sub-\(category)")
                             .transition(.opacity)
                         }
@@ -542,9 +539,9 @@ struct QuickEntryView: View {
                             .frame(maxWidth: .infinity, minHeight: 80)
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.top, 4)
-                .padding(.bottom, 14)
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                .padding(.bottom, 16)
                 .animation(.easeOut(duration: 0.16), value: category)
             }
             .scrollIndicators(.hidden)
@@ -569,11 +566,11 @@ struct QuickEntryView: View {
         } label: {
             VStack(spacing: 7) {
                 Circle()
-                    .strokeBorder(DS.border, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
-                    .frame(width: 46, height: 46)
+                    .strokeBorder(DS.border, style: StrokeStyle(lineWidth: 1.1, dash: [4, 3]))
+                    .frame(width: 42, height: 42)
                     .overlay {
                         Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .regular))
+                            .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(DS.textSecondary)
                     }
                 Text(tr("New"))
@@ -650,11 +647,10 @@ struct QuickEntryView: View {
                 }
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 11).monospacedDigit()).foregroundStyle(DS.textTertiary)
             }
-            .font(.system(size: 16, weight: .regular).monospacedDigit())
+            .font(.system(size: 15.5, weight: .medium).monospacedDigit())
             .padding(.horizontal, 16)
             .frame(height: 54)
-            .background(DS.bgElevated)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .surfaceCard(radius: DS.radiusInner)
         }
         .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
     }
@@ -881,29 +877,31 @@ private struct EntryCategoryCell: View {
         Button(action: action) {
             VStack(spacing: 7) {
                 ZStack {
-                    Circle().fill(selected ? DS.accent : DS.bgElevated)
+                    Circle().fill(selected ? DS.accent : DS.tile)
                     if let symbol = CategoryName.displaySymbol(for: name) {
                         Image(systemName: symbol)
-                            .font(.system(size: size * 0.42, weight: .regular).monospacedDigit())
+                            .font(.system(size: size * 0.43, weight: .medium).monospacedDigit())
                             .foregroundStyle(selected ? DS.ink : DS.textPrimary)
                     } else {
                         Text(String(parts.label.prefix(1)).uppercased())
-                            .font(.system(size: size * 0.42, weight: .medium).monospacedDigit())
+                            .font(.system(size: size * 0.42, weight: .semibold).monospacedDigit())
                             .foregroundStyle(selected ? DS.ink : DS.textPrimary)
                     }
                 }
                 .frame(width: size, height: size)
                 .overlay(alignment: .bottomTrailing) {
                     if hasChildren {
-                        Image(systemName: "ellipsis.circle.fill")
-                            .font(.system(size: 13, weight: .medium).monospacedDigit())
-                            .foregroundStyle(DS.bgSecondary, DS.textPrimary)
-                            .offset(x: 3, y: 1)
+                        Circle()
+                            .fill(selected ? DS.accentText : DS.textSecondary)
+                            .frame(width: 6, height: 6)
+                            .padding(2)
+                            .background(Circle().fill(DS.page))
+                            .offset(x: 1, y: 1)
                     }
                 }
                 Text(parts.label)
-                    .font(.system(size: 12, weight: .regular).monospacedDigit())
-                    .foregroundStyle(DS.textPrimary)
+                    .font(.system(size: 11.5, weight: selected ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(selected ? DS.accentText : DS.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
                     .truncationMode(.tail)
@@ -993,15 +991,16 @@ private struct EntryChip<Icon: View>: View {
     @ViewBuilder let icon: () -> Icon
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 6) {
             icon()
-            Text(text).font(.system(size: 15, weight: .regular).monospacedDigit()).lineLimit(1)
+            Text(text).font(.system(size: 14, weight: .medium).monospacedDigit()).lineLimit(1)
         }
-        .foregroundStyle(DS.textPrimary)
+        .foregroundStyle(active ? DS.accentText : DS.textPrimary)
         .padding(.leading, 8)
-        .padding(.trailing, 13)
-        .frame(height: 36)
-        .background(Capsule().fill(active ? DS.accentDark : DS.bgElevated))
+        .padding(.trailing, 12)
+        .frame(height: 34)
+        .background(Capsule().fill(active ? DS.accentDark : DS.panel))
+        .overlay(Capsule().strokeBorder(active ? DS.accent.opacity(0.35) : DS.border.opacity(0.6), lineWidth: 0.5))
     }
 }
 
@@ -1126,9 +1125,9 @@ struct EntryPad: View {
     }
 
     private var keypadGrid: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 6) {
             ForEach(rows, id: \.self) { row in
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     ForEach(row, id: \.self) { key($0) }
                 }
             }
@@ -1143,7 +1142,8 @@ struct EntryPad: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 8) {
                 Text(input.formattedDisplay(currency: currency))
-                    .font(DS.money(34))
+                    .font(DS.money(34, weight: .semibold))
+                    .tracking(-0.6)
                     .foregroundStyle(amountColor)
                     .padding(.horizontal, input.replacesOnType ? 8 : 0)
                     .padding(.vertical, input.replacesOnType ? 2 : 0)
@@ -1165,7 +1165,7 @@ struct EntryPad: View {
                         .truncationMode(.head)
                 }
             }
-            .frame(height: 62)
+            .frame(height: 58)
             .contentShape(Rectangle())
             .onTapGesture {
                 noteFocusBinding.wrappedValue = false
@@ -1173,25 +1173,25 @@ struct EntryPad: View {
                 padFocused = true
                 #endif
             }
-            Divider().overlay(DS.border)
+            Hairline()
             HStack(spacing: 10) {
                 if let onTapDate {
                     Button(action: onTapDate) {
                         HStack(spacing: 5) {
-                            Image(systemName: "clock").font(.system(size: 13, weight: .regular).monospacedDigit())
+                            Image(systemName: "clock").font(.system(size: 12.5, weight: .medium).monospacedDigit())
                             Text(date.formatted(date: .omitted, time: .shortened))
-                                .font(.system(size: 15, weight: .regular).monospacedDigit())
+                                .font(.system(size: 14, weight: .medium).monospacedDigit())
                         }
                         .foregroundStyle(DS.textSecondary)
                         .padding(.horizontal, 10)
-                        .frame(height: 30)
-                        .background(Capsule().fill(DS.bgPrimary.opacity(0.75)))
+                        .frame(height: 28)
+                        .background(Capsule().fill(DS.tile))
                     }
                     .buttonStyle(PressOpacityButtonStyle())
                 }
                 TextField(tr("Add a note"), text: $input.note)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 16).monospacedDigit())
+                    .font(.system(size: 15.5).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
                     .focused(noteFocusBinding)
                     .submitLabel(.done)
@@ -1208,10 +1208,10 @@ struct EntryPad: View {
                         noteFocusBinding.wrappedValue = false
                     } label: {
                         Image(systemName: "keyboard.chevron.compact.down")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(DS.accentText)
-                            .frame(width: 34, height: 34)
-                            .background(Circle().fill(DS.bgPrimary.opacity(0.75)))
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(DS.tile))
                     }
                     .buttonStyle(PressOpacityButtonStyle())
                     .accessibilityLabel(tr("Hide keyboard"))
@@ -1219,21 +1219,21 @@ struct EntryPad: View {
                 }
                 #endif
             }
-            .frame(height: 50)
+            .frame(height: 46)
         }
         .padding(.horizontal, 16)
-        .background(DS.bgElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .surfaceCard(radius: 18)
     }
 
     private func key(_ key: String) -> some View {
         let isDone = key == "done"
         let isAgain = key == "again"
+        let isOperator = ["+×", "−÷", "again", "clear", "⌫"].contains(key)
         let opActive = (key == "+×" && (input.activeTrailingOperator == "+" || input.activeTrailingOperator == "×"))
             || (key == "−÷" && (input.activeTrailingOperator == "−" || input.activeTrailingOperator == "÷"))
-        let fill: Color = isDone ? DS.accent : (opActive ? DS.accentDark : DS.bgElevated)
-        let labelColor: Color = isDone ? DS.ink : (opActive ? DS.accentText : DS.textPrimary)
-        return PadKey(fill: fill, height: keyHeight, firesOnTouchDown: !isDone && !isAgain,
+        let fill: Color = isDone ? DS.accent : (opActive ? DS.accentDark : (isOperator ? DS.tile : DS.panel))
+        let labelColor: Color = isDone ? DS.ink : (opActive ? DS.accentText : (isOperator ? DS.textSecondary : DS.textPrimary))
+        return PadKey(fill: fill, bordered: !isDone && !isOperator, height: keyHeight, firesOnTouchDown: !isDone && !isAgain,
                       accessibilityLabel: accessibilityLabel(for: key),
                       onLongPress: key == "⌫" ? {
                           Haptics.medium()
@@ -1251,7 +1251,7 @@ struct EntryPad: View {
         } label: {
             Group {
                 switch key {
-                case "⌫": Image(systemName: "delete.left.fill").font(.system(size: 22))
+                case "⌫": Image(systemName: "delete.left").font(.system(size: 20, weight: .medium))
                 case "+×": Text("+ ×")
                 case "−÷": Text("− ÷")
                 case "again": Text(tr("Again"))
@@ -1260,8 +1260,8 @@ struct EntryPad: View {
                 default: Text(key)
                 }
             }
-            .font(.system(size: isDone || isAgain ? 18 : 25, weight: isDone || isAgain ? .semibold : .regular)
-                .monospacedDigit())
+            .font(.system(size: isDone || isAgain ? 16.5 : (isOperator ? 20 : 23),
+                          weight: isDone ? .semibold : .medium).monospacedDigit())
             .foregroundStyle(labelColor)
         }
     }
@@ -1289,6 +1289,7 @@ struct EntryPad: View {
 
 private struct PadKey<Label: View>: View {
     let fill: Color
+    var bordered = false
     let height: CGFloat
     let firesOnTouchDown: Bool
     let accessibilityLabel: String
@@ -1300,12 +1301,14 @@ private struct PadKey<Label: View>: View {
     @State private var holdTask: Task<Void, Never>?
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         label()
             .frame(maxWidth: .infinity)
             .frame(height: height)
             .background(fill.opacity(pressed ? 0.7 : 1))
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .scaleEffect(pressed ? 0.95 : 1)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(bordered ? DS.border.opacity(0.55) : .clear, lineWidth: 0.5))
+            .scaleEffect(pressed ? 0.96 : 1)
             .animation(.spring(response: 0.18, dampingFraction: 0.7), value: pressed)
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)

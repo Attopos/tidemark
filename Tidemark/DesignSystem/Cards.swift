@@ -4,39 +4,32 @@ struct PhoneCard<Accessory: View, Content: View>: View {
     static var twoColumns: [GridItem] { [GridItem(.flexible(), spacing: TS.gridGap), GridItem(.flexible(), spacing: TS.gridGap)] }
 
     let title: String
-    let icon: String
+    var icon: String = ""
     @ViewBuilder var accessory: Accessory
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10.5) {
-            HStack(spacing: 7.5) {
-                Image(systemName: icon)
-                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(DS.accentText)
-                    .frame(width: 22, height: 22)
-                    .background(DS.accentDark)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
                 Text(title)
                     .font(TS.cardTitle)
                     .foregroundStyle(DS.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.8)
                     .layoutPriority(1)
                 accessory
             }
-            .frame(minHeight: 27)
+            .frame(minHeight: 28)
             content
         }
         .padding(TS.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DS.panel)
-        .clipShape(RoundedRectangle(cornerRadius: TS.cardRadius, style: .continuous))
+        .surfaceCard(radius: DS.radiusCard)
     }
 }
 
 extension PhoneCard where Accessory == EmptyView {
-    init(title: String, icon: String, @ViewBuilder content: () -> Content) {
+    init(title: String, icon: String = "", @ViewBuilder content: () -> Content) {
         self.title = title
         self.icon = icon
         self.accessory = EmptyView()
@@ -55,17 +48,17 @@ struct PhoneChip: View {
             Haptics.light()
             action()
         } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 Text(text)
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                    Image(systemName: symbol).font(.system(size: 10, weight: .medium).monospacedDigit())
                 }
             }
-            .font(.system(size: 11.5, weight: .regular).monospacedDigit())
+            .font(.system(size: 12, weight: .medium).monospacedDigit())
             .foregroundStyle(active ? DS.accentText : DS.textSecondary)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .frame(minHeight: 28)
             .background(active ? DS.accentDark : DS.tile)
             .clipShape(Capsule())
@@ -84,33 +77,41 @@ struct HeroCard<Figures: View>: View {
 
     var body: some View {
         let _ = amountsHidden
-        VStack(alignment: .leading, spacing: 8) {
-            AmountsLabel(title: label, color: labelColor)
-            Text(value)
-                .font(TS.hero)
-                .foregroundStyle(DS.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                AmountsLabel(title: label, color: labelColor, size: 13.5)
+                Text(value)
+                    .font(TS.hero)
+                    .tracking(-0.6)
+                    .foregroundStyle(DS.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            Hairline()
             HStack(spacing: 16) { figures }
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DS.panel)
-        .clipShape(RoundedRectangle(cornerRadius: TS.cardRadius, style: .continuous))
+        .surfaceCard(radius: DS.radiusCard)
     }
 }
 
 struct InlineFigure: View {
     let label: String
     let value: String
+    var valueColor: Color = DS.textPrimary
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(label).foregroundStyle(DS.textTertiary)
-            Text(value).foregroundStyle(DS.textSecondary)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 12, weight: .regular).monospacedDigit())
+                .foregroundStyle(DS.textTertiary)
+            Text(value)
+                .font(.system(size: 14.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(valueColor)
         }
-        .font(TS.label)
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

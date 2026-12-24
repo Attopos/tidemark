@@ -102,19 +102,19 @@ private struct SheetHeader<Trailing: View>: View {
     var body: some View {
         ZStack {
             Text(title)
-                .font(.system(size: 17, weight: .medium).monospacedDigit())
+                .font(.system(size: 17, weight: .semibold).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
             HStack {
                 Button { dismiss() } label: {
                     Image(systemName: back ? "chevron.left" : "xmark")
-                        .font(.system(size: 15, weight: .medium).monospacedDigit())
+                        .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(DS.textPrimary)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 34, height: 34)
                         .background(DS.tile)
                         .clipShape(Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressOpacityButtonStyle())
                 .accessibilityLabel(tr(back ? "Back" : "Close"))
                 Spacer()
                 trailing
@@ -160,8 +160,8 @@ struct AccountTypePicker: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 38)
-            .background(DS.bgElevated)
-            .clipShape(RoundedRectangle(cornerRadius: DS.smallRadius, style: .continuous))
+            .background(DS.tile)
+            .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
             .padding(.horizontal, AccountForm.margin)
             .padding(.bottom, 10)
 
@@ -179,14 +179,15 @@ struct AccountTypePicker: View {
                             } label: {
                                 HStack {
                                     Text(group.displayName)
-                                        .font(.system(size: 17, weight: .medium).monospacedDigit())
+                                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
                                         .foregroundStyle(DS.textPrimary)
                                     Spacer()
                                     Image(systemName: "chevron.down")
-                                        .font(.system(size: 13, weight: .regular).monospacedDigit())
+                                        .font(.system(size: 12, weight: .medium).monospacedDigit())
                                         .foregroundStyle(DS.textTertiary)
                                         .rotationEffect(.degrees(isFolded ? -90 : 0))
                                 }
+                                .padding(.horizontal, 4)
                                 .padding(.top, 12)
                                 .contentShape(Rectangle())
                             }
@@ -196,27 +197,26 @@ struct AccountTypePicker: View {
                                     ForEach(Array(items.enumerated()), id: \.element.id) { index, preset in
                                         NavigationLink(value: preset) {
                                             HStack(spacing: 14) {
-                                                AccountBrandBadge(brand: preset.brand, size: 38)
+                                                AccountBrandBadge(brand: preset.brand, size: 36)
                                                 Text(tr(preset.label))
-                                                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                                                    .font(.system(size: 15.5, weight: .medium).monospacedDigit())
                                                     .foregroundStyle(DS.textPrimary)
                                                 Spacer()
                                                 Image(systemName: "chevron.right")
-                                                    .font(.system(size: 12, weight: .regular).monospacedDigit())
+                                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
                                                     .foregroundStyle(DS.textTertiary)
                                             }
-                                            .padding(.horizontal, 18)
+                                            .padding(.horizontal, 16)
                                             .padding(.vertical, 12)
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(RowPressButtonStyle())
                                         if index < items.count - 1 {
-                                            Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 70)
+                                            Hairline(inset: 66)
                                         }
                                     }
                                 }
-                                .background(DS.panel)
-                                .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                                .surfaceCard(radius: DS.radiusCard)
                             }
                         }
                     }
@@ -361,10 +361,10 @@ struct AccountForm: View {
             SheetHeader(title: account == nil ? tr("Add account") : tr("Edit account"), back: account == nil) {
                 Button { save() } label: {
                     Text(tr("Save"))
-                        .font(.system(size: 15, weight: .medium).monospacedDigit())
-                        .foregroundStyle(canSave ? DS.ink : DS.textTertiary)
+                        .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(canSave ? DS.heroInk : DS.textTertiary)
                         .padding(.horizontal, 16)
-                        .frame(height: 36)
+                        .frame(height: 34)
                         .background(canSave ? DS.accent : DS.tile)
                         .clipShape(Capsule())
                 }
@@ -506,13 +506,18 @@ struct AccountForm: View {
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "trash").font(.system(size: 15, weight: .medium))
-                                Text(tr("Delete account")).font(.system(size: 16, weight: .medium))
+                                Text(tr("Delete account")).font(.system(size: 15.5, weight: .semibold).monospacedDigit())
                             }
-                            .foregroundStyle(FlowPalette.expense)
+                            .foregroundStyle(DS.accentText)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 54)
-                            .background(DS.panel)
-                            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                            .frame(height: 52)
+                            .background(FlowPalette.expense.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous)
+                                    .strokeBorder(FlowPalette.expense.opacity(0.24), lineWidth: 0.5)
+                            )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
                         .confirmationDialog(trf("Delete “%@”?", account.name),
@@ -562,13 +567,12 @@ struct AccountForm: View {
     fileprivate enum KeyboardKind { case text, amount, signedAmount, integer }
 
     private var divider: some View {
-        Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+        Hairline(inset: 18)
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 0) { content() }
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+            .surfaceCard(radius: DS.radiusCard)
     }
 
     private func label(_ text: String) -> some View {

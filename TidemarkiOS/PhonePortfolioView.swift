@@ -151,6 +151,7 @@ struct PhonePortfolioView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Fmt.money(summary.total, code))
                         .font(TS.hero)
+                        .tracking(-0.6)
                         .foregroundStyle(DS.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
@@ -167,7 +168,7 @@ struct PhonePortfolioView: View {
                     }
                 }
                 SegmentBar(segments: segments.map {
-                    .init(id: $0.id, fraction: summary.share($0.baseValue), color: $0.exposure.color)
+                    .init(id: $0.id, fraction: summary.share($0.baseValue), color: $0.exposure.markColor)
                 })
                 LazyVGrid(columns: PhoneCard<EmptyView, EmptyView>.twoColumns, alignment: .leading, spacing: 8) {
                     ForEach(summary.familyShares, id: \.family) { item in
@@ -215,26 +216,26 @@ struct PhonePortfolioView: View {
     }
 
     private func holdingsCard(_ summary: PortfolioSummary) -> some View {
-        PhoneCard(title: tr("Holdings"), icon: "list.bullet") {
-            VStack(spacing: 12) {
-                ForEach(summary.groups) { group in
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(summary.groups) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(group.exposure.markColor)
+                            .frame(width: 8, height: 8)
+                        Text(group.exposure.displayName)
+                            .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(DS.textPrimary)
+                        Spacer()
+                        Text(Fmt.percent(summary.share(group.baseValue), showSign: false))
+                            .font(TS.label)
+                            .foregroundStyle(DS.textSecondary)
+                    }
+                    .padding(.horizontal, 4)
+
                     VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(group.exposure.markColor)
-                                .frame(width: 12, height: 12)
-                            Text(group.exposure.displayName)
-                                .font(TS.title)
-                                .foregroundStyle(DS.textPrimary)
-                            Spacer()
-                            Text(Fmt.percent(summary.share(group.baseValue), showSign: false))
-                                .font(TS.label)
-                                .foregroundStyle(DS.textSecondary)
-                        }
-                        .padding(.horizontal, TS.rowInsetH - 2)
-                        .padding(.vertical, TS.rowInsetV - 2)
-                        ForEach(group.rows) { row in
-                            Rectangle().fill(DS.border.opacity(0.6)).frame(height: 0.5).padding(.leading, 54)
+                        ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
+                            if index > 0 { Hairline(inset: 58) }
                             Menu {
                                 rowMenu(row)
                             } label: {
@@ -243,10 +244,10 @@ struct PhonePortfolioView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .background(DS.tile.opacity(0.55))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .id(group.id)
+                    .surfaceCard(radius: DS.radiusCard)
                 }
+                .padding(.top, 4)
+                .id(group.id)
             }
         }
     }
@@ -257,7 +258,7 @@ struct PhonePortfolioView: View {
                       color: color)
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.name)
-                    .font(TS.body)
+                    .font(TS.title)
                     .foregroundStyle(DS.textPrimary)
                     .lineLimit(1)
                 HStack(spacing: 4) {
@@ -290,8 +291,8 @@ struct PhonePortfolioView: View {
                 }
             }
         }
-        .padding(.horizontal, TS.rowInsetH - 2)
-        .padding(.vertical, TS.rowInsetV - 2)
+        .padding(.horizontal, TS.rowInsetH)
+        .padding(.vertical, TS.rowInsetV)
         .contentShape(Rectangle())
     }
 

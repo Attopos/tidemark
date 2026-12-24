@@ -99,8 +99,9 @@ private struct PhoneLedgerPage: View {
                         }
                         .padding(.horizontal, 14)
                         .frame(height: 36)
-                        .background(DS.accentDark.opacity(0.6))
+                        .background(DS.accentDark.opacity(0.75))
                         .clipShape(Capsule())
+                        .overlay(Capsule().strokeBorder(DS.accentText.opacity(0.25), lineWidth: 0.5))
                     }
                     if groups.isEmpty {
                         emptyState
@@ -164,7 +165,7 @@ private struct PhoneLedgerPage: View {
     private var header: some View {
         PageTitle(title: tr("Ledger")) {
             HStack(spacing: 4) {
-                RoundIconButton(symbol: "chevron.left", size: 30) {
+                RoundIconButton(symbol: "chevron.left", size: 32) {
                     app.ledgerPeriod = app.ledgerPeriod.shifted(by: -1)
                 }
                 Button {
@@ -173,32 +174,32 @@ private struct PhoneLedgerPage: View {
                     app.ledgerPeriod = CashPeriod(unit: .month, containing: Date())
                 } label: {
                     Text(app.ledgerPeriod.title)
-                        .font(.system(size: 16, weight: .medium).monospacedDigit())
+                        .font(.system(size: 15.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(isCurrentMonth ? DS.textPrimary : DS.accentText)
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.horizontal, 4)
-                        .frame(minHeight: 36)
+                        .frame(minHeight: 34)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressOpacityButtonStyle())
-                RoundIconButton(symbol: "chevron.right", size: 30) {
+                RoundIconButton(symbol: "chevron.right", size: 32) {
                     app.ledgerPeriod = app.ledgerPeriod.shifted(by: 1)
                 }
-                RoundIconButton(symbol: "calendar", size: 30, active: showsCalendar) {
+                RoundIconButton(symbol: "calendar", size: 32, active: showsCalendar) {
                     withAnimation(.snappy(duration: 0.22)) { showsCalendar.toggle() }
                 }
-                .padding(.leading, 2)
             }
         }
     }
 
     private func summaryCard(_ summary: CashSummary, code: String) -> some View {
         HeroCard(label: tr("Expense"), labelColor: FlowPalette.expense, value: Fmt.money(summary.expense, code)) {
-            InlineFigure(label: tr("Income"), value: Fmt.money(summary.income, code))
-            InlineFigure(label: tr("Balance"), value: Fmt.money(summary.balance, code, showSign: true))
+            InlineFigure(label: tr("Income"), value: Fmt.money(summary.income, code), valueColor: FlowPalette.income)
+            InlineFigure(label: tr("Balance"), value: Fmt.money(summary.balance, code, showSign: true),
+                         valueColor: summary.balance >= 0 ? FlowPalette.income : FlowPalette.expense)
             if summary.claimPending > 0 {
-                InlineFigure(label: tr("Pending"), value: Fmt.money(summary.claimPending, code))
+                InlineFigure(label: tr("Pending"), value: Fmt.money(summary.claimPending, code), valueColor: DS.accentText)
             }
         }
     }
@@ -217,18 +218,20 @@ private struct PhoneLedgerPage: View {
 
     private func dayBlock(_ group: DayGroup, code: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(dayHeaderTitle(group.day))
+                    .foregroundStyle(DS.textSecondary)
                 Spacer()
                 if group.expense > 0 { Text("\(tr("Exp")) \(Fmt.money(group.expense, code))") }
                 if group.income > 0 {
                     Text("\(tr("Inc")) \(Fmt.money(group.income, code))").foregroundStyle(FlowPalette.income)
                 }
             }
-            .font(.system(size: 13, weight: .regular).monospacedDigit())
+            .font(.system(size: 12.5, weight: .medium).monospacedDigit())
             .foregroundStyle(DS.textTertiary)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
+            .padding(.horizontal, 4)
 
             VStack(spacing: 0) {
                 ForEach(Array(group.records.enumerated()), id: \.element.id) { index, record in
@@ -237,8 +240,8 @@ private struct PhoneLedgerPage: View {
                         editing = record
                     } label: {
                         RecordRow(transaction: record)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 2)
                     }
                     .buttonStyle(RowPressButtonStyle())
                     .contextMenu {
@@ -268,13 +271,12 @@ private struct PhoneLedgerPage: View {
                         Button(tr("Delete"), role: .destructive) { deleting = record }
                     }
                     if index < group.records.count - 1 {
-                        Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 58)
+                        Hairline(inset: 64)
                     }
                 }
             }
             .padding(.vertical, 4)
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: DS.tileRadius, style: .continuous))
+            .surfaceCard(radius: DS.radiusCard)
         }
     }
 
@@ -295,12 +297,12 @@ private struct AddRecordButton: View {
             creating = true
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 28, weight: .medium).monospacedDigit())
-                .foregroundStyle(DS.ink)
-                .frame(width: 66, height: 66)
+                .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                .foregroundStyle(DS.heroInk)
+                .frame(width: 56, height: 56)
                 .background(DS.accent)
                 .clipShape(Circle())
-                .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                .shadow(color: DS.accent.opacity(0.35), radius: 14, y: 6)
                 .contentShape(Circle())
         }
         .buttonStyle(PressOpacityButtonStyle(scale: 0.92))

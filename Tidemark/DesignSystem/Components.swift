@@ -233,9 +233,9 @@ struct AmountsToggle: View {
             hidden.toggle()
         } label: {
             Image(systemName: hidden ? "eye.slash" : "eye")
-                .font(.system(size: 13, weight: .regular).monospacedDigit())
+                .font(.system(size: 13, weight: .medium).monospacedDigit())
                 .foregroundStyle(DS.textSecondary)
-                .frame(width: 30, height: 30)
+                .frame(width: 32, height: 32)
                 .background(DS.tile)
                 .clipShape(Circle())
                 .contentShape(Circle())
@@ -254,12 +254,12 @@ struct FloatingAddButton: View {
             action()
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 26, weight: .medium).monospacedDigit())
+                .font(.system(size: 23, weight: .semibold).monospacedDigit())
                 .foregroundStyle(DS.ink)
-                .frame(width: 62, height: 62)
+                .frame(width: 56, height: 56)
                 .background(DS.accent)
                 .clipShape(Circle())
-                .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+                .shadow(color: DS.accent.opacity(0.35), radius: 12, y: 5)
                 .contentShape(Circle())
         }
         .buttonStyle(PressOpacityButtonStyle(scale: 0.92))

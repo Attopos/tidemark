@@ -9,7 +9,7 @@ struct PhoneHeader<Leading: View, Trailing: View>: View {
     var body: some View {
         ZStack {
             Text(title)
-                .font(.system(size: 17, weight: .regular).monospacedDigit())
+                .font(.system(size: 17, weight: .semibold).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -20,12 +20,12 @@ struct PhoneHeader<Leading: View, Trailing: View>: View {
                 trailing
             }
         }
-        .font(.system(size: 17).monospacedDigit())
+        .font(.system(size: 16, weight: .medium).monospacedDigit())
         .tint(DS.textPrimary)
         .frame(height: Self.rowHeight)
         .padding(.horizontal, DS.phoneMargin)
-        .padding(.top, DS.phoneTopMargin - (Self.rowHeight - TextMetrics.lineHeight(size: 17, weight: .regular)) / 2
-                 - TextMetrics.capInset(size: 17, weight: .regular))
+        .padding(.top, DS.phoneTopMargin - (Self.rowHeight - TextMetrics.lineHeight(size: 17, weight: .semibold)) / 2
+                 - TextMetrics.capInset(size: 17, weight: .semibold))
         .padding(.bottom, 10)
     }
 

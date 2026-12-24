@@ -24,7 +24,8 @@ struct AnalysisView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.gridGap) {
                     let title = Text(tr("Analysis"))
-                        .font(DS.title(30))
+                        .font(DS.title(28))
+                        .tracking(-0.3)
                         .foregroundStyle(DS.textPrimary)
                         .lineLimit(1)
                         .fixedSize()
@@ -141,13 +142,13 @@ struct SummaryTable: View {
                     Text(tr("Income"))
                     Text(tr("Balance"))
                 }
-                .font(.system(size: 12.5, weight: .regular).monospacedDigit())
-                .foregroundStyle(DS.textSecondary)
-                Divider().overlay(DS.border)
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(DS.textTertiary)
+                Hairline()
                 line(tr("Total"), summary.expense, summary.income, summary.balance, strong: true)
                 line(tr("Average"), summary.averageExpense, summary.averageIncome, summary.averageBalance,
                      strong: true)
-                Divider().overlay(DS.border.opacity(0.6))
+                Hairline()
                 ForEach(rows) { bucket in
                     line(label(bucket.start), bucket.expense, bucket.income, bucket.balance, strong: false)
                 }
@@ -166,7 +167,7 @@ struct SummaryTable: View {
             Text(Fmt.money(balance, code, showSign: true))
                 .foregroundStyle(balance >= 0 ? FlowPalette.income : FlowPalette.expense)
         }
-        .font(.system(size: 13, weight: strong ? .medium : .regular).monospacedDigit())
+        .font(.system(size: 13, weight: strong ? .semibold : .regular).monospacedDigit())
         .lineLimit(1)
     }
 }

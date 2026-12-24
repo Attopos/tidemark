@@ -52,16 +52,15 @@ struct CategoryManagerView: View {
                             row(name, parent: "")
                             let children = subs(name)
                             ForEach(children, id: \.self) { sub in
-                                Divider().overlay(DS.border.opacity(0.45)).padding(.leading, 46)
+                                Hairline(inset: 46)
                                 row(sub, parent: name)
                             }
                             if index < names.count - 1 {
-                                Divider().overlay(DS.border.opacity(0.45)).padding(.leading, 16)
+                                Hairline(inset: 16)
                             }
                         }
                     }
-                    .background(DS.panel)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+                    .surfaceCard(radius: DS.radiusCard)
                 }
             }
             .scrollIndicators(.hidden)
@@ -146,7 +145,7 @@ struct CategoryEditor: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Text(target.isNew ? tr("New category") : CategoryName.label(target.name))
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(DS.textPrimary)
                     .lineLimit(1)
                 Spacer()

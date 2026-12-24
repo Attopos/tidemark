@@ -187,14 +187,14 @@ struct RecordDetailView: View {
     private var header: some View {
         ZStack {
             Text(tr("Record Details"))
-                .font(.system(size: 17, weight: .medium).monospacedDigit())
+                .font(.system(size: 17, weight: .semibold).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
             HStack {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .medium).monospacedDigit())
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
                         .foregroundStyle(DS.textPrimary)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 34, height: 34)
                         .background(DS.tile)
                         .clipShape(Circle())
                         .contentShape(Circle())
@@ -206,25 +206,25 @@ struct RecordDetailView: View {
             }
         }
         .padding(.horizontal, margin)
-        .padding(.top, 18)
+        .padding(.top, 16)
         .padding(.bottom, 12)
     }
 
     private var heroCard: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             Button {
                 if isFlow { open(.type) }
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     CategoryIcon(name: transaction.subcategory.isEmpty ? transaction.category : transaction.subcategory,
                                  kind: transaction.kind, size: 42)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(categoryTitle)
-                            .font(.system(size: 17, weight: .medium).monospacedDigit())
+                            .font(.system(size: 16.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(DS.textPrimary)
                             .lineLimit(1)
                         Text(Fmt.localizedDateTime(transaction.date))
-                            .font(.system(size: 13).monospacedDigit())
+                            .font(.system(size: 12.5).monospacedDigit())
                             .foregroundStyle(DS.textTertiary)
                     }
                     Spacer(minLength: 0)
@@ -234,20 +234,24 @@ struct RecordDetailView: View {
                         TagChip(text: tr("Pending"), color: DS.accentText)
                     }
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            Hairline()
 
             Button { open(.amount) } label: {
                 HStack(alignment: .lastTextBaseline, spacing: 8) {
                     Text(heroAmountText)
-                        .font(DS.money(34))
+                        .font(DS.money(36, weight: .semibold))
+                        .tracking(-0.6)
                         .foregroundStyle(amountColor)
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
                     Spacer(minLength: 0)
                     if transaction.kind == .expense && transaction.netAmount != transaction.amount {
                         Text("\(tr("Net")) \(Fmt.money(transaction.netAmount, transaction.currencyCode))")
-                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(DS.textSecondary)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
@@ -259,8 +263,7 @@ struct RecordDetailView: View {
             .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
         }
         .padding(18)
-        .background(DS.panel)
-        .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+        .surfaceCard(radius: DS.radiusCard)
     }
 
     private func card(_ rows: [Row]) -> some View {
@@ -278,12 +281,11 @@ struct RecordDetailView: View {
                     rowView(row)
                 }
                 if index < rows.count - 1 {
-                    Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                    Hairline(inset: 16)
                 }
             }
         }
-        .background(DS.panel)
-        .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+        .surfaceCard(radius: DS.radiusCard)
     }
 
     private func open(_ field: RecordField?) {
@@ -294,27 +296,27 @@ struct RecordDetailView: View {
     private func rowView(_ row: Row) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Text(row.label)
-                .font(.system(size: 16, weight: .regular).monospacedDigit())
-                .foregroundStyle(DS.textPrimary)
+                .font(.system(size: 15, weight: .regular).monospacedDigit())
+                .foregroundStyle(DS.textSecondary)
                 .fixedSize()
             Spacer(minLength: 12)
             if let account = row.account {
                 AccountIcon(account: account, size: 22)
             }
             Text(row.value)
-                .font(.system(size: 15, weight: .regular).monospacedDigit())
-                .foregroundStyle(row.tint ?? (row.isPlaceholder ? DS.textTertiary : DS.textSecondary))
+                .font(.system(size: 15, weight: row.isPlaceholder ? .regular : .medium).monospacedDigit())
+                .foregroundStyle(row.tint ?? (row.isPlaceholder ? DS.textTertiary : DS.textPrimary))
                 .multilineTextAlignment(.trailing)
                 .lineLimit(3)
             if row.opensEditor {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .regular).monospacedDigit())
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(DS.textTertiary)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 15)
-        .frame(minHeight: 54)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(minHeight: 52)
         .contentShape(Rectangle())
     }
 
@@ -325,34 +327,35 @@ struct RecordDetailView: View {
                                  transaction.toggleExcluded(in: context)
                              })) {
             Text(transaction.kind == .income ? tr("Exclude from income") : tr("Exclude from expense"))
-                .font(.system(size: 16, weight: .regular).monospacedDigit())
+                .font(.system(size: 15, weight: .medium).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
         }
         .toggleStyle(.switch)
         .tint(DS.accent)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .frame(minHeight: 54)
-        .background(DS.panel)
-        .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .surfaceCard(radius: DS.radiusCard)
     }
 
     private var deleteCard: some View {
-        Button {
+        let shape = RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous)
+        return Button {
             Haptics.light()
             confirmingDelete = true
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "trash")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
                 Text(tr("Delete"))
-                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                    .font(.system(size: 15.5, weight: .semibold).monospacedDigit())
             }
-            .foregroundStyle(FlowPalette.expense)
+            .foregroundStyle(DS.accentText)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+            .frame(height: 52)
+            .background(FlowPalette.expense.opacity(0.08))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(FlowPalette.expense.opacity(0.24), lineWidth: 0.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressOpacityButtonStyle(scale: 0.98))

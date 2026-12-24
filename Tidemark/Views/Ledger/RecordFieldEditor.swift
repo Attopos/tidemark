@@ -106,7 +106,7 @@ struct RecordFieldEditor: View {
     private var header: some View {
         ZStack {
             Text(field.title)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(DS.textPrimary)
             HStack {
                 Button(tr("Cancel")) { dismiss() }
@@ -264,8 +264,7 @@ struct RecordFieldEditor: View {
             .onSubmit { if canSave { save() } }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .surfaceCard(radius: DS.radiusInner)
             .padding(.horizontal, 20)
     }
 
@@ -289,12 +288,11 @@ struct RecordFieldEditor: View {
                     }
                     .buttonStyle(RowPressButtonStyle())
                     if index < options.count - 1 {
-                        Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                        Hairline(inset: 18)
                     }
                 }
             }
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+            .surfaceCard(radius: DS.radiusCard)
             .padding(.horizontal, 20)
             .padding(.bottom, 20)
         }
@@ -334,12 +332,11 @@ struct RecordFieldEditor: View {
                             }
                         }
                         if index < names.count - 1 {
-                            Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                            Hairline(inset: 18)
                         }
                     }
                 }
-                .background(DS.panel)
-                .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                .surfaceCard(radius: DS.radiusCard)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
             }
@@ -509,12 +506,11 @@ struct AccountPickerList: View {
                         }
                         .buttonStyle(RowPressButtonStyle())
                         if index < accounts.count - 1 {
-                            Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 62)
+                            Hairline(inset: 62)
                         }
                     }
                 }
-                .background(DS.panel)
-                .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                .surfaceCard(radius: DS.radiusCard)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
             }
@@ -533,7 +529,7 @@ struct AccountPickerSheet: View {
         VStack(spacing: 0) {
             ZStack {
                 Text(title)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(DS.textPrimary)
                 HStack {
                     Button(tr("Cancel")) { dismiss() }

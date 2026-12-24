@@ -133,45 +133,41 @@ struct AccountsView: View {
         return VStack(spacing: TS.cardSpacing) {
             HeroCard(label: tr("Net Assets"), value: Fmt.money(net.assets - net.debts, snapshot.code)) {
                 InlineFigure(label: tr("Total"), value: Fmt.money(net.assets, snapshot.code))
-                InlineFigure(label: tr("Debts"), value: Fmt.money(net.debts, snapshot.code))
+                InlineFigure(label: tr("Debts"), value: Fmt.money(net.debts, snapshot.code),
+                             valueColor: net.debts > 0 ? FlowPalette.expense : DS.textPrimary)
             }
             if borrowed > 0 || lent > 0 {
                 HStack(spacing: TS.cardSpacing) {
                     smallCard(tr("Total Borrowing"), Fmt.money(Swift.max(0, borrowed), snapshot.code),
-                              icon: "arrow.down", tint: DS.tile, iconColor: FlowPalette.expense)
+                              icon: "arrow.down.left", iconColor: FlowPalette.expense)
                     smallCard(tr("Total Lending"), Fmt.money(Swift.max(0, lent), snapshot.code),
-                              icon: "arrow.up", tint: DS.tile, iconColor: FlowPalette.income)
+                              icon: "arrow.up.right", iconColor: FlowPalette.income)
                 }
             }
         }
     }
 
-    private func smallCard(_ title: String, _ value: String, icon: String, tint: Color, iconColor: Color) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(iconColor)
-                .frame(width: 26, height: 26)
-                .background(tint)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
+    private func smallCard(_ title: String, _ value: String, icon: String, iconColor: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(iconColor)
                 Text(title)
                     .font(TS.caption)
-                    .foregroundStyle(DS.textTertiary)
+                    .foregroundStyle(DS.textSecondary)
                     .lineLimit(1)
-                Text(value)
-                    .font(TS.rowFigure)
-                    .foregroundStyle(DS.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
             }
-            Spacer(minLength: 0)
+            Text(value)
+                .font(TS.figure)
+                .foregroundStyle(DS.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
-        .padding(.horizontal, TS.rowInsetH - 2)
-        .padding(.vertical, TS.rowInsetV)
-        .frame(maxWidth: .infinity)
-        .background(DS.panel)
-        .clipShape(RoundedRectangle(cornerRadius: DS.tileRadius, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surfaceCard(radius: DS.radiusCard)
     }
 
     private func baseValue(_ account: Account, _ snapshot: LedgerSnapshot) -> Decimal {
@@ -204,23 +200,24 @@ struct AccountsView: View {
                         Haptics.light()
                         withAnimation(.snappy(duration: 0.22)) { toggle(group) }
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             Text(group.displayName)
-                                .font(TS.title.weight(.medium))
+                                .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(DS.textPrimary)
-                            Text("(\(members.count))")
-                                .font(TS.label)
+                            Text("\(members.count)")
+                                .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                                 .foregroundStyle(DS.textTertiary)
                             Spacer(minLength: 8)
-                            Text("\(isDebtGroup ? tr("Owed") : tr("Balance")): \(Fmt.money(displayTotal, snapshot.code))")
+                            Text("\(isDebtGroup ? tr("Owed") : tr("Balance")) \(Fmt.money(displayTotal, snapshot.code))")
                                 .font(TS.label)
-                                .foregroundStyle(DS.textTertiary)
+                                .foregroundStyle(DS.textSecondary)
                                 .lineLimit(1)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 11))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(DS.textTertiary)
                                 .rotationEffect(.degrees(folded ? -90 : 0))
                         }
+                        .padding(.horizontal, 4)
                         .frame(minHeight: 32)
                         .contentShape(Rectangle())
                     }
@@ -230,12 +227,11 @@ struct AccountsView: View {
                             ForEach(Array(members.enumerated()), id: \.element.id) { index, account in
                                 accountRow(account, snapshot: snapshot)
                                 if index < members.count - 1 {
-                                    Divider().overlay(DS.border.opacity(0.5)).padding(.leading, TS.rowInsetH + TS.rowIcon + 12)
+                                    Hairline(inset: TS.rowInsetH + TS.rowIcon + 12)
                                 }
                             }
                         }
-                        .background(DS.panel)
-                        .clipShape(RoundedRectangle(cornerRadius: TS.cardRadius, style: .continuous))
+                        .surfaceCard(radius: DS.radiusCard)
                         .transition(.opacity)
                     }
                 }
@@ -276,12 +272,13 @@ struct AccountsView: View {
                         if !account.includeInNetWorth { TagChip(text: tr("Not counted"), color: DS.textSecondary) }
                         if account.isArchived { TagChip(text: tr("Archived"), color: DS.textSecondary) }
                     }
-                    ForEach(subtitleLines(account), id: \.self) { line in
-                        Text(line)
+                    let subtitle = subtitleLines(account).joined(separator: " · ")
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
                             .font(TS.caption)
                             .foregroundStyle(DS.textTertiary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .truncationMode(.tail)
                     }
                 }
                 Spacer(minLength: 8)
@@ -375,7 +372,7 @@ private struct AccountDetailSheet: View {
                 HStack(spacing: 8) {
                     AccountIcon(account: account, size: 24)
                     Text(account.name)
-                        .font(.system(size: 17, weight: .medium).monospacedDigit())
+                        .font(.system(size: 17, weight: .semibold).monospacedDigit())
                         .foregroundStyle(DS.textPrimary)
                         .lineLimit(1)
                 }
@@ -383,9 +380,9 @@ private struct AccountDetailSheet: View {
                 HStack {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(DS.textPrimary)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 34, height: 34)
                             .background(DS.tile)
                             .clipShape(Circle())
                     }
@@ -395,7 +392,7 @@ private struct AccountDetailSheet: View {
                         Haptics.light()
                         editingAccount = true
                     }
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(DS.accentText)
                     .buttonStyle(PressOpacityButtonStyle())
                 }
@@ -419,10 +416,9 @@ private struct AccountDetailSheet: View {
                     VStack(spacing: 0) {
                         RecordList(transactions: records, showsDate: true, editing: $editingRecord)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 6)
-                    .background(DS.panel)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                    .surfaceCard(radius: DS.radiusCard)
                 }
                 .padding(.horizontal, DS.phoneMargin)
                 .padding(.bottom, 32)
@@ -443,26 +439,17 @@ struct AccountIcon: View {
     let account: Account
     var size: CGFloat = 36
 
-    private var tint: Color {
-        switch account.group {
-        case .fund: return DS.lime
-        case .credit: return DS.violet
-        case .recharge: return DS.violetSoft
-        case .receivable: return DS.limeSoft
-        case .payable: return DS.violetDeep
-        }
-    }
-
     var body: some View {
         if let brand = account.brand {
             AccountBrandBadge(brand: brand, size: size)
         } else {
             Text(String(account.name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.4, weight: .medium).monospacedDigit())
-                .foregroundStyle(account.group == .payable ? Color.white : DS.ink)
+                .font(.system(size: size * 0.42, weight: .semibold).monospacedDigit())
+                .foregroundStyle(DS.textPrimary)
                 .frame(width: size, height: size)
-                .background(tint)
+                .background(DS.tile)
                 .clipShape(Circle())
+                .overlay(Circle().strokeBorder(DS.border.opacity(0.6), lineWidth: 0.5))
         }
     }
 }
@@ -506,7 +493,7 @@ struct ReconcileSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Text(tr("Reconcile accounts"))
-                    .font(.system(size: 17, weight: .medium).monospacedDigit())
+                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
                 Spacer()
                 Button(tr("Save")) { save() }
@@ -585,12 +572,11 @@ struct ReconcileSheet: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
                             if index < visibleAccounts.count - 1 {
-                                Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 54)
+                                Hairline(inset: 54)
                             }
                         }
                     }
-                    .background(DS.panel)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                    .surfaceCard(radius: DS.radiusCard)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 28)
