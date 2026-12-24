@@ -77,7 +77,7 @@ struct AccountEditor: View {
                 NavigationStack(path: $path) {
                     AccountTypePicker()
                         .navigationDestination(for: AccountTypePreset.self) { preset in
-                            AccountForm(account: nil, preset: preset, currentBalance: 0) { dismiss() }
+                            AccountForm(account: nil, preset: preset, currentBalance: 0, onSaved: { dismiss() })
                         }
                 }
             }
