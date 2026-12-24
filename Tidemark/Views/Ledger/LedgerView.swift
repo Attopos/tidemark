@@ -122,16 +122,7 @@ struct LedgerView: View {
 
     private var eye: some View {
         @Bindable var app = app
-        return HStack(spacing: 8) {
-            #if os(macOS)
-            Button { app.pickReceipt(context: context) } label: {
-                Label(tr("Receipt"), systemImage: "doc.text.viewfinder")
-            }
-            .buttonStyle(GhostButtonStyle())
-            .help(tr("Read a payment screenshot into a new record"))
-            #endif
-            AmountsToggle(hidden: $app.amountsHidden)
-        }
+        return AmountsToggle(hidden: $app.amountsHidden)
     }
 
     private var emptyState: some View {

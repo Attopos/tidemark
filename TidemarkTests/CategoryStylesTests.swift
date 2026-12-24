@@ -93,6 +93,30 @@ final class CategoryStylesTests: XCTestCase {
         XCTAssertEqual(CategoryName.symbol(CategoryRenamer.fullName(replacingLabelOf: "Food", with: "Eating", symbol: "cart")), "cart")
     }
 
+    func testModifyingCategoryNameAndIconUpdatesEntryStats() throws {
+        let container = try TidemarkSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let account = Account(name: "Cash", kind: .payment)
+        context.insert(account)
+        let parent = CategoryName.compose(symbol: "iphone", rest: "DIGITAL")
+        let child = CategoryName.compose(symbol: "brain", rest: "OPENAI")
+        context.insert(Transaction(date: Date(), kind: .expense, amount: 20, category: parent, subcategory: child, account: account))
+        try context.save()
+
+        let renamedChild = CategoryRenamer.fullName(replacingLabelOf: child, with: "AI", symbol: "sparkles")
+        _ = try CategoryRenamer.renameRecords(kind: .expense, name: child, parent: parent, to: renamedChild, in: context)
+        let renamedParent = CategoryRenamer.fullName(replacingLabelOf: parent, with: "TECH", symbol: "laptopcomputer")
+        _ = try CategoryRenamer.renameRecords(kind: .expense, name: parent, parent: "", to: renamedParent, in: context)
+
+        let stats = EntryStats.load(context)
+        XCTAssertEqual(stats.categories[.expense], [renamedParent])
+        XCTAssertEqual(stats.subcategories[.expense]?[renamedParent], [renamedChild])
+        XCTAssertEqual(CategoryName.label(renamedParent), "TECH")
+        XCTAssertEqual(CategoryName.displaySymbol(for: renamedParent), "laptopcomputer")
+        XCTAssertEqual(CategoryName.label(renamedChild), "AI")
+        XCTAssertEqual(CategoryName.displaySymbol(for: renamedChild), "sparkles")
+    }
+
     func testEveryCurrentSubcategoryGetsAnIcon() {
         let unmatched = [
             "🚭 CIGARETTES",

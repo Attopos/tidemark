@@ -92,29 +92,6 @@ final class AppState {
     }
 
     var addingRecord = false
-    var pendingReceipt: PendingReceipt?
-
-    @MainActor
-    func importReceipt(url: URL, context: ModelContext) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let image = PlatformImage.load(url), let cgImage = image.cgImageValue else { return }
-        Task { @MainActor in
-            let draft = await ReceiptImport.draft(from: cgImage, context: context)
-            pendingReceipt = PendingReceipt(draft: draft)
-        }
-    }
-
-    #if os(macOS)
-    @MainActor
-    func pickReceipt(context: ModelContext) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        importReceipt(url: url, context: context)
-    }
-    #endif
 
     var cashPeriod = CashPeriod(unit: .month, containing: Date())
 

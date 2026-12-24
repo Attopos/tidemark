@@ -10,55 +10,6 @@ final class ReceiptAndPresetTests: XCTestCase {
         ModelContext(try TidemarkSchema.makeContainer(inMemory: true))
     }
 
-    private func line(_ text: String, y: CGFloat, height: CGFloat = 0.02, x: CGFloat = 0.1) -> ReceiptLine {
-        ReceiptLine(text: text, box: CGRect(x: x, y: y, width: 0.5, height: height))
-    }
-
-    func testAlipayStyleBillDetail() {
-        let bank = UUID(), wallet = UUID()
-        let lines = [
-            line("账单详情", y: 0.95),
-            line("瑞幸咖啡", y: 0.85),
-            line("-12.90", y: 0.78, height: 0.05),
-            line("交易成功", y: 0.72),
-            line("付款方式", y: 0.6), line("余额宝", y: 0.6, x: 0.6),
-            line("创建时间", y: 0.5), line("2026-11-11 08:12:45", y: 0.5, x: 0.6),
-        ]
-        let draft = ReceiptReader.parse(lines, history: ["瑞幸咖啡": ("☕️DRINKS", "☕ Coffee")],
-                                        accounts: [(bank, "BOC"), (wallet, "YEB")], timeZone: utc)
-        XCTAssertEqual(draft.amount, Decimal(string: "12.90"))
-        XCTAssertEqual(draft.kind, .expense)
-        XCTAssertEqual(draft.note, "瑞幸咖啡")
-        XCTAssertEqual(draft.paymentMethod, "余额宝")
-        XCTAssertEqual(draft.accountID, wallet)
-        XCTAssertEqual(draft.category, "☕️DRINKS")
-        XCTAssertEqual(draft.subcategory, "☕ Coffee")
-        XCTAssertEqual(draft.date, Date(timeIntervalSince1970: 1_794_384_765))
-    }
-
-    func testIncomeAndInlineMethod() {
-        let lines = [
-            line("某某公司", y: 0.8),
-            line("+12,858.49", y: 0.7, height: 0.05),
-            line("¥3.00", y: 0.4),
-            line("支付方式：中国银行储蓄卡(4989)", y: 0.3),
-            line("2026年11月10日 15:01", y: 0.2),
-        ]
-        let boc = UUID()
-        let draft = ReceiptReader.parse(lines, accounts: [(boc, "BOC")], timeZone: utc)
-        XCTAssertEqual(draft.amount, Decimal(string: "12858.49"), "the largest figure is the amount")
-        XCTAssertEqual(draft.kind, .income)
-        XCTAssertEqual(draft.accountID, boc)
-        XCTAssertNotNil(draft.date)
-    }
-
-    func testNothingRecognizedGivesAnEmptyDraft() {
-        let draft = ReceiptReader.parse([line("hello", y: 0.5)])
-        XCTAssertNil(draft.amount)
-        XCTAssertNil(draft.date)
-        XCTAssertNil(draft.accountID)
-    }
-
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = utc

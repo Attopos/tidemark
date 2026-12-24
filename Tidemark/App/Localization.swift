@@ -44,7 +44,7 @@ enum L10n {
     }
 
     static let zh: [String: String] = [
-        "New category": "新建分类", "Default expense account": "默认支出账户", "Default income account": "默认收入账户", "Last used": "上次用的", "Common": "常用", "Under": "所属", "Top level": "一级分类", "Search %d icons": "搜索 %d 个图标",
+        "New category": "新建分类", "Modify": "修改", "Default expense account": "默认支出账户", "Default income account": "默认收入账户", "Last used": "上次用的", "Common": "常用", "Under": "所属", "Top level": "一级分类", "Search %d icons": "搜索 %d 个图标",
         "Shopping": "购物", "Home": "居家", "Transport": "交通", "Vehicles": "车辆", "Fitness": "运动",
         "Health": "健康", "Nature": "自然", "Weather": "天气", "Games": "游戏", "Media": "影音", "Photos": "摄影",
         "Social": "社交", "Devices": "设备", "Connectivity": "网络", "Places": "地点", "Time": "时间",
@@ -259,10 +259,8 @@ enum L10n {
         "Reimbursement pending": "待报销",
         "Mark as claimed": "标记为已报销",
         "Mark as reimbursable": "标记为待报销",
-        "Receipt": "截图记账",
-        "Read a payment screenshot into a new record": "识别付款截图，生成一笔记录",
         "Drop holdings screenshots to import": "拖放持仓截图以导入",
-        "Drop a receipt screenshot or a bookkeeping export": "拖放付款截图或记账导出文件",
+        "Drop a bookkeeping export to import": "拖放记账导出文件以导入",
         "Ask for the Mac password to open the portfolio": "打开投资组合时需要输入 Mac 密码",
         "Fund Accounts": "资金账户",
         "Credit Accounts": "信用账户",
@@ -290,7 +288,7 @@ enum L10n {
         "WeChat Wallet": "微信零钱",
         "Yu'E Bao": "余额宝",
         "Debit Card": "借记卡",
-        "Categories you use appear here. Tap More to type a new one.": "你用过的分类会出现在这里。点 “更多” 可以输入新分类。",
+        "Categories you use appear here. Add one in Settings › Categories.": "你用过的分类会出现在这里。可在设置 › 分类中新建。",
         "Xfe": "转账",
         "%d recorded": "已记 %d 笔",
         "Image": "图片", "Again": "再记",
@@ -397,7 +395,7 @@ enum L10n {
     ]
 
     static let es: [String: String] = [
-        "New category": "Nueva categoría", "Default expense account": "Cuenta de gastos por defecto", "Default income account": "Cuenta de ingresos por defecto", "Last used": "Última usada", "Common": "Frecuentes", "Under": "Dentro de", "Top level": "Nivel superior", "Search %d icons": "Buscar entre %d iconos",
+        "New category": "Nueva categoría", "Modify": "Modificar", "Default expense account": "Cuenta de gastos por defecto", "Default income account": "Cuenta de ingresos por defecto", "Last used": "Última usada", "Common": "Frecuentes", "Under": "Dentro de", "Top level": "Nivel superior", "Search %d icons": "Buscar entre %d iconos",
         "Shopping": "Compras", "Home": "Hogar", "Transport": "Transporte", "Vehicles": "Vehículos", "Fitness": "Deporte",
         "Health": "Salud", "Nature": "Naturaleza", "Weather": "Tiempo", "Games": "Juegos", "Media": "Medios", "Photos": "Fotos",
         "Social": "Social", "Devices": "Dispositivos", "Connectivity": "Conectividad", "Places": "Lugares", "Time": "Hora",
@@ -610,10 +608,8 @@ enum L10n {
         "Reimbursement pending": "Reembolso pendiente",
         "Mark as claimed": "Marcar como reembolsado",
         "Mark as reimbursable": "Marcar como reembolsable",
-        "Receipt": "Recibo",
-        "Read a payment screenshot into a new record": "Leer una captura de pago como nuevo movimiento",
         "Drop holdings screenshots to import": "Suelta capturas de posiciones para importar",
-        "Drop a receipt screenshot or a bookkeeping export": "Suelta una captura de pago o una exportación contable",
+        "Drop a bookkeeping export to import": "Suelta una exportación contable para importar",
         "Ask for the Mac password to open the portfolio": "Pedir la contraseña del Mac para abrir la cartera",
         "Fund Accounts": "Cuentas de fondos",
         "Credit Accounts": "Cuentas de crédito",
@@ -641,7 +637,7 @@ enum L10n {
         "WeChat Wallet": "Monedero WeChat",
         "Yu'E Bao": "Yu'E Bao",
         "Debit Card": "Tarjeta de débito",
-        "Categories you use appear here. Tap More to type a new one.": "Aquí aparecen tus categorías. Toca Más para escribir una nueva.",
+        "Categories you use appear here. Add one in Settings › Categories.": "Aquí aparecen tus categorías. Añade una en Ajustes › Categorías.",
         "Xfe": "Transf.",
         "%d recorded": "%d registrados",
         "Image": "Imagen", "Again": "Otra",

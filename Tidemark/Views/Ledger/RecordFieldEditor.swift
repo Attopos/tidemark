@@ -167,7 +167,7 @@ struct RecordFieldEditor: View {
 
     private var calculator: some View {
         EntryPad(input: input, kind: field == .amount ? transaction.kind : .transfer, currency: currencyCode,
-                 date: transaction.date, savedCount: 0, onMore: nil, editing: true) { _ in
+                 date: transaction.date, savedCount: 0, editing: true) { _ in
             if input.hasOperator { input.set(amount: input.amount) } else if canSave { save() }
         }
         .padding(.horizontal, 20)
