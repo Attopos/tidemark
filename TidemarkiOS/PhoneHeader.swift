@@ -12,7 +12,8 @@ struct PhoneHeader<Leading: View, Trailing: View>: View {
                 .font(.system(size: 17, weight: .regular).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
                 .lineLimit(1)
-                .padding(.horizontal, 72)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 68)
             HStack(spacing: 16) {
                 leading
                 Spacer(minLength: 0)
@@ -51,12 +52,16 @@ struct PhoneBackButton: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Button { dismiss() } label: {
+        Button {
+            Haptics.light()
+            dismiss()
+        } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .regular).monospacedDigit())
-                .frame(width: 32, height: 32, alignment: .leading)
+                .frame(width: 44, height: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(PressOpacityButtonStyle())
         .accessibilityLabel(tr("Back"))
     }
 }
@@ -79,6 +84,6 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     }
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1
+        viewControllers.count > 1 && transitionCoordinator == nil
     }
 }

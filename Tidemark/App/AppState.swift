@@ -92,7 +92,9 @@ final class AppState {
     }
 
     var addingRecord = false
+    var entryDefaultDate: Date?
 
+    var ledgerPeriod = CashPeriod(unit: .month, containing: Date())
     var cashPeriod = CashPeriod(unit: .month, containing: Date())
 
     var ledgerImportMessage: String?
@@ -111,7 +113,7 @@ final class AppState {
         let savedBase = UserDefaults.standard.string(forKey: "baseCurrency") ?? ""
         self.baseCurrency = Self.baseCurrencies.contains(savedBase) ? savedBase : "CNY"
         let savedSection = AppSection(rawValue: UserDefaults.standard.string(forKey: "appSection") ?? "") ?? .ledger
-        self.section = savedSection == .portfolio ? .ledger : savedSection
+        self.section = savedSection
         L10n.current = self.language
         Fmt.amountsHidden = UserDefaults.standard.bool(forKey: "amountsHidden")
     }
@@ -138,6 +140,8 @@ final class AppState {
             ledgerImportMessage = message
             ledgerImportFailed = false
             if stats.inserted > 0 { section = .ledger }
+            let container = context.container
+            Task { _ = await EntryStats.refresh(container) }
         } catch {
             context.rollback()
             ledgerImportMessage = trf("Import failed: %@", error.localizedDescription)
@@ -193,7 +197,7 @@ final class AppState {
                 _ = try BackupService.writeBackup(backup, to: BackupService.automaticFolder)
                 return true
             }
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self else { return }
                 switch outcome {
                 case .success(let wrote):
@@ -237,6 +241,8 @@ final class AppState {
             if let raw = backup.settings.language, let restored = AppLanguage(rawValue: raw) { language = restored }
             backupMessage = trf("Restored: %d added, %d updated", stats.added, stats.updated)
             backupFailed = false
+            let container = context.container
+            Task { _ = await EntryStats.refresh(container) }
         } catch {
             context.rollback()
             backupMessage = trf("Restore failed: %@", error.localizedDescription)

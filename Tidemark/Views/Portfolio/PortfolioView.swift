@@ -6,15 +6,13 @@ struct PortfolioView: View {
     @Environment(AppState.self) private var app
     @Environment(\.modelContext) private var context
     @Query private var allHoldings: [Holding]
-    private var holdings: [Holding] { allHoldings.filter(\.isActive) }
     @Query private var rates: [CurrencyRate]
 
     @State private var editingHolding: Holding?
     @State private var renamingID: UUID?
     @State private var pendingDelete: Holding?
+    @State private var pendingClose: Holding?
     @State private var deleteConfirmPresented = false
-
-    private static let maxDonutSegments = 6
 
     typealias Row = PortfolioRow
     typealias ExposureGroup = PortfolioExposureGroup
@@ -32,6 +30,7 @@ struct PortfolioView: View {
     private var rateCaption: String? { summary.rateCaption }
 
     var body: some View {
+        let _ = app.amountsHidden
         GeometryReader { geometry in
             let compact = geometry.size.width < 760
             ScrollViewReader { proxy in
@@ -59,6 +58,20 @@ struct PortfolioView: View {
         .background(DS.page)
         .sheet(item: $editingHolding) { holding in
             BalanceSheet(holding: holding)
+        }
+        .confirmationDialog(
+            trf("Mark “%@” as sold?", pendingClose?.asset?.displayName ?? ""),
+            isPresented: Binding(get: { pendingClose != nil }, set: { if !$0 { pendingClose = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(tr("Mark as sold"), role: .destructive) {
+                if let holding = pendingClose {
+                    holding.close(on: Date(), source: .manual, in: context)
+                    try? context.save()
+                }
+                pendingClose = nil
+            }
+            Button(tr("Cancel"), role: .cancel) { pendingClose = nil }
         }
         .confirmationDialog(
             trf("Delete “%@”?", pendingDelete?.asset?.displayName ?? ""),
@@ -258,11 +271,13 @@ struct PortfolioView: View {
     }
 
     struct ExposureCard: View {
+        @Environment(\.amountsHidden) private var amountsHidden
         let group: ExposureGroup
         let share: Double
         let baseCurrency: String
 
         var body: some View {
+            let _ = amountsHidden
             VStack(alignment: .leading, spacing: 0) {
                 Text(group.exposure.displayName)
                     .font(TS.title)
@@ -274,7 +289,6 @@ struct PortfolioView: View {
                     .foregroundStyle(group.exposure.ink.opacity(0.65))
                 Text(Fmt.money(group.baseValue, baseCurrency))
                     .font(TS.figure)
-                    .minimumScaleFactor(0.6)
                     .foregroundStyle(group.exposure.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -348,10 +362,7 @@ struct PortfolioView: View {
         }
         Button(tr("Rename…")) { renamingID = row.id }
         Button(tr("Update balance…")) { editingHolding = row.holding }
-        Button(tr("Mark as sold")) {
-            row.holding.close(on: Date(), source: .manual, in: context)
-            try? context.save()
-        }
+        Button(tr("Mark as sold")) { pendingClose = row.holding }
         Divider()
         Button(tr("Delete holding"), role: .destructive) {
             pendingDelete = row.holding
@@ -563,6 +574,7 @@ struct BalanceSheet: View {
 
     @State private var amountText: String
     @State private var date = Date()
+    @FocusState private var amountFocused: Bool
 
     init(holding: Holding) {
         self.holding = holding
@@ -576,42 +588,71 @@ struct BalanceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(tr("Update balance"))
-                .font(.system(size: 17, weight: .medium).monospacedDigit())
-                .foregroundStyle(DS.textPrimary)
-            Text(holding.asset?.displayName ?? "—")
-                .font(DS.body)
-                .foregroundStyle(DS.textSecondary)
-            HStack(spacing: 10) {
-                Text("\(tr("Amount")) (\(Fmt.symbol(for: holding.asset?.currencyCode ?? "CNY")))")
-                    .font(DS.caption)
-                    .foregroundStyle(DS.textSecondary)
-                TextField("0.00", text: $amountText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(DS.moneySmall)
-                    .frame(width: 150)
-            }
-            DatePicker(tr("Valuation date"), selection: $date, displayedComponents: .date)
-                .font(DS.caption)
             HStack {
-                Spacer()
                 Button(tr("Cancel")) { dismiss() }
                     .buttonStyle(GhostButtonStyle())
                     .keyboardShortcut(.cancelAction)
+                Spacer()
+                Text(tr("Update balance"))
+                    .font(.system(size: 17, weight: .medium).monospacedDigit())
+                    .foregroundStyle(DS.textPrimary)
+                Spacer()
                 Button(tr("Save")) { save() }
                     .buttonStyle(AccentButtonStyle())
                     .disabled(parsedAmount == nil)
                     .keyboardShortcut(.defaultAction)
             }
+            Text(holding.asset?.displayName ?? "—")
+                .font(.system(size: 15, weight: .medium).monospacedDigit())
+                .foregroundStyle(DS.textSecondary)
+                .lineLimit(2)
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Text("\(tr("Amount")) (\(Fmt.symbol(for: holding.asset?.currencyCode ?? "CNY")))")
+                        .font(.system(size: 15.5).monospacedDigit())
+                        .foregroundStyle(DS.textPrimary)
+                    Spacer()
+                    TextField("0.00", text: $amountText)
+                        .textFieldStyle(.plain)
+                        .amountKeyboard()
+                        .font(DS.money(18))
+                        .foregroundStyle(DS.textPrimary)
+                        .multilineTextAlignment(.trailing)
+                        .focused($amountFocused)
+                        .frame(maxWidth: 180)
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 52)
+                Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 16)
+                DatePicker(tr("Valuation date"), selection: $date, displayedComponents: .date)
+                    .font(.system(size: 15.5).monospacedDigit())
+                    .tint(DS.accentText)
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
+            }
+            .background(DS.panel)
+            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+            Spacer(minLength: 0)
         }
         #if os(macOS)
         .padding(22)
-        .frame(width: 400)
+        .frame(width: 420, height: 260)
         #else
         .padding(.horizontal, DS.phoneMargin)
-        .padding(.vertical, 22)
+        .padding(.top, 20)
+        .padding(.bottom, 24)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if amountFocused {
+                    Spacer()
+                    Button(tr("Done")) { amountFocused = false }
+                        .foregroundStyle(DS.accentText)
+                }
+            }
+        }
         #endif
-        .background(DS.bgSecondary)
+        .background(DS.page)
+        .onAppear { Task { @MainActor in amountFocused = true } }
     }
 
     private func save() {
@@ -645,6 +686,7 @@ private struct HistoryPanel: View {
 }
 
 struct PortfolioHistoryChart: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let points: [PortfolioValuation.HistoryPoint]
     let currency: String
 
@@ -657,6 +699,7 @@ struct PortfolioHistoryChart: View {
     }
 
     var body: some View {
+        let _ = amountsHidden
         let domain = self.domain
             Chart(points) { point in
                 AreaMark(x: .value("Date", point.date),

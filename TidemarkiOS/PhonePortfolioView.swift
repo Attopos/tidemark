@@ -11,43 +11,57 @@ struct PhonePortfolioView: View {
     @State private var renaming: PortfolioRow?
     @State private var renameDraft = ""
     @State private var pendingDelete: Holding?
+    @State private var pendingClose: Holding?
     @State private var restoring = false
 
     var body: some View {
-        NavigationStack {
-            content
+        let _ = app.amountsHidden
+        content
             .background(DS.page)
-            .toolbar(.hidden, for: .navigationBar)
-        }
-        .sheet(item: $editingHolding) { holding in
-            BalanceSheet(holding: holding)
-                .presentationDetents([.medium])
-        }
-        .alert(tr("Rename…"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("", text: $renameDraft)
-            Button(tr("Cancel"), role: .cancel) { renaming = nil }
-            Button(tr("Save")) {
-                if let row = renaming { rename(row, to: renameDraft) }
-                renaming = nil
+            .sheet(item: $editingHolding) { holding in
+                BalanceSheet(holding: holding)
+                    .presentationDetents([.height(340), .medium])
+                    .presentationDragIndicator(.visible)
             }
-        }
-        .confirmationDialog(trf("Delete “%@”?", pendingDelete?.asset?.displayName ?? ""),
-                            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                            titleVisibility: .visible) {
-            Button(tr("Delete"), role: .destructive) {
-                if let holding = pendingDelete {
-                    context.delete(holding)
-                    try? context.save()
+            .alert(tr("Rename…"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("", text: $renameDraft)
+                Button(tr("Cancel"), role: .cancel) { renaming = nil }
+                Button(tr("Save")) {
+                    if let row = renaming { rename(row, to: renameDraft) }
+                    renaming = nil
                 }
-                pendingDelete = nil
             }
-            Button(tr("Cancel"), role: .cancel) { pendingDelete = nil }
-        } message: {
-            Text(tr("Its valuation history is removed too. To keep the history, use Mark as sold."))
-        }
-        .fileImporter(isPresented: $restoring, allowedContentTypes: [.json]) { result in
-            if case .success(let url) = result { app.restoreBackup(from: url, into: context) }
-        }
+            .confirmationDialog(trf("Mark “%@” as sold?", pendingClose?.asset?.displayName ?? ""),
+                                isPresented: Binding(get: { pendingClose != nil }, set: { if !$0 { pendingClose = nil } }),
+                                titleVisibility: .visible) {
+                Button(tr("Mark as sold"), role: .destructive) {
+                    if let holding = pendingClose {
+                        Haptics.medium()
+                        holding.close(on: Date(), source: .manual, in: context)
+                        try? context.save()
+                    }
+                    pendingClose = nil
+                }
+                Button(tr("Cancel"), role: .cancel) { pendingClose = nil }
+            }
+            .confirmationDialog(trf("Delete “%@”?", pendingDelete?.asset?.displayName ?? ""),
+                                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                                titleVisibility: .visible) {
+                Button(tr("Delete"), role: .destructive) {
+                    if let holding = pendingDelete {
+                        Haptics.medium()
+                        context.delete(holding)
+                        try? context.save()
+                    }
+                    pendingDelete = nil
+                }
+                Button(tr("Cancel"), role: .cancel) { pendingDelete = nil }
+            } message: {
+                Text(tr("Its valuation history is removed too. To keep the history, use Mark as sold."))
+            }
+            .fileImporter(isPresented: $restoring, allowedContentTypes: [.json]) { result in
+                if case .success(let url) = result { app.restoreBackup(from: url, into: context) }
+            }
     }
 
     private var title: some View {
@@ -59,30 +73,37 @@ struct PhonePortfolioView: View {
 
     private var content: some View {
         let summary = PortfolioSummary(allHoldings: allHoldings, rates: rates, baseCurrency: app.baseCurrency)
-        return ScrollView {
-            VStack(spacing: TS.cardSpacing) {
-                title
-                if summary.rows.isEmpty {
-                    empty
-                } else {
-                    totalCard(summary)
-                    exposureGrid(summary)
-                    if summary.history.count >= 2 {
-                        PhoneCard(title: tr("History"), icon: "chart.xyaxis.line") {
-                            Text(trf("%d valuation days", summary.history.count))
-                                .font(TS.caption)
-                                .foregroundStyle(DS.textSecondary)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                        } content: {
-                            PortfolioHistoryChart(points: summary.history, currency: app.baseCurrency)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: TS.cardSpacing) {
+                    title
+                    if summary.rows.isEmpty {
+                        empty
+                    } else {
+                        totalCard(summary)
+                        exposureGrid(summary) { groupID in
+                            Haptics.light()
+                            withAnimation(.snappy(duration: 0.25)) {
+                                proxy.scrollTo(groupID, anchor: .top)
+                            }
                         }
+                        if summary.history.count >= 2 {
+                            PhoneCard(title: tr("History"), icon: "chart.xyaxis.line") {
+                                Text(trf("%d valuation days", summary.history.count))
+                                    .font(TS.caption)
+                                    .foregroundStyle(DS.textSecondary)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                            } content: {
+                                PortfolioHistoryChart(points: summary.history, currency: app.baseCurrency)
+                            }
+                        }
+                        holdingsCard(summary)
                     }
-                    holdingsCard(summary)
                 }
+                .padding(.horizontal, DS.phoneMargin)
+                .padding(.top, PageTitle<EmptyView>.pageTop)
+                .padding(.bottom, 28)
             }
-            .padding(.horizontal, DS.phoneMargin)
-            .padding(.top, PageTitle<EmptyView>.pageTop)
-            .padding(.bottom, 28)
         }
     }
 
@@ -92,11 +113,24 @@ struct PhonePortfolioView: View {
                 Text(tr("Import a holdings screenshot to get started."))
                     .font(DS.body)
                     .foregroundStyle(DS.textSecondary)
-                HStack(spacing: 10) {
-                    Button(tr("Import screenshot")) { app.ocrImportPresented = true }
-                        .buttonStyle(AccentButtonStyle())
-                    Button(tr("Restore from backup…")) { restoring = true }
-                        .buttonStyle(GhostButtonStyle())
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        Button(tr("Import screenshot")) { app.ocrImportPresented = true }
+                            .buttonStyle(AccentButtonStyle())
+                        Button(tr("Restore from backup…")) { restoring = true }
+                            .buttonStyle(GhostButtonStyle())
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Button(tr("Import screenshot")) { app.ocrImportPresented = true }
+                            .buttonStyle(AccentButtonStyle())
+                        Button(tr("Restore from backup…")) { restoring = true }
+                            .buttonStyle(GhostButtonStyle())
+                    }
+                }
+                if let message = app.backupMessage {
+                    Text(message)
+                        .font(DS.caption)
+                        .foregroundStyle(app.backupFailed ? DS.warning : DS.textSecondary)
                 }
             }
         }
@@ -168,11 +202,14 @@ struct PhonePortfolioView: View {
         }
     }
 
-    private func exposureGrid(_ summary: PortfolioSummary) -> some View {
+    private func exposureGrid(_ summary: PortfolioSummary, onSelect: @escaping (String) -> Void) -> some View {
         LazyVGrid(columns: PhoneCard<EmptyView, EmptyView>.twoColumns, spacing: TS.gridGap) {
             ForEach(summary.groups.filter { $0.baseValue > 0 }) { group in
-                PortfolioView.ExposureCard(group: group, share: summary.share(group.baseValue),
-                                           baseCurrency: app.baseCurrency)
+                Button { onSelect(group.id) } label: {
+                    PortfolioView.ExposureCard(group: group, share: summary.share(group.baseValue),
+                                               baseCurrency: app.baseCurrency)
+                }
+                .buttonStyle(PressOpacityButtonStyle(scale: 0.97))
             }
         }
     }
@@ -208,6 +245,7 @@ struct PhonePortfolioView: View {
                     }
                     .background(DS.tile.opacity(0.55))
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .id(group.id)
                 }
             }
         }
@@ -285,10 +323,7 @@ struct PhonePortfolioView: View {
             renaming = row
         }
         Button(tr("Update balance…")) { editingHolding = row.holding }
-        Button(tr("Mark as sold")) {
-            row.holding.close(on: Date(), source: .manual, in: context)
-            try? context.save()
-        }
+        Button(tr("Mark as sold")) { pendingClose = row.holding }
         Divider()
         Button(tr("Delete holding"), role: .destructive) { pendingDelete = row.holding }
     }

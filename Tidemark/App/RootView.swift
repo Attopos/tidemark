@@ -34,24 +34,25 @@ struct RootView: View {
                     .padding(28)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
-            if let message = app.ledgerImportMessage {
-                ImportNotice(message: message, failed: app.ledgerImportFailed) { app.ledgerImportMessage = nil }
-                    .padding(.top, 10)
+            VStack(spacing: 8) {
+                if let message = app.ledgerImportMessage {
+                    ImportNotice(message: message, failed: app.ledgerImportFailed) { app.ledgerImportMessage = nil }
+                }
+                if let storageError {
+                    IssueBanner(issue: DataQualityIssue(severity: .warning,
+                                                        icon: "externaldrive.badge.exclamationmark",
+                                                        message: storageError))
+                        .padding(.horizontal, DS.pagePadding)
+                }
             }
-            if let storageError {
-                IssueBanner(issue: DataQualityIssue(severity: .warning,
-                                                    icon: "externaldrive.badge.exclamationmark",
-                                                    message: storageError))
-                    .padding(.horizontal, DS.pagePadding)
-                    .padding(.top, 8)
-            }
+            .padding(.top, 10)
         }
         .preferredColorScheme(app.appearance.colorScheme)
         .tint(DS.accentText)
         .overlay {
             if dropTargeted { DropHint() }
         }
-        .sheet(isPresented: $app.addingRecord) { QuickEntryView() }
+        .sheet(isPresented: $app.addingRecord) { QuickEntryView(defaultDate: app.entryDefaultDate) }
         .sheet(isPresented: $app.ocrImportPresented) {
             ScreenshotImportFlow()
                 .tint(DS.accentText)
@@ -59,9 +60,17 @@ struct RootView: View {
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             handleDrop(providers)
         }
-        .id("\(app.language.rawValue)-\(app.amountsHidden)")
+        .id(app.language.rawValue)
         .environment(\.locale, app.language.locale)
+        .environment(\.amountsHidden, app.amountsHidden)
         .onAppear { app.applyAppearance() }
+        .onChange(of: app.ledgerImportMessage) { _, value in
+            guard value != nil, !app.ledgerImportFailed else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(5))
+                if !app.ledgerImportFailed { app.ledgerImportMessage = nil }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             PresetScheduler.run(in: context)
         }
@@ -73,6 +82,7 @@ struct RootView: View {
             CurrencyService.ensureSeeds(in: context)
             PresetScheduler.run(in: context)
             app.backUp(context)
+            _ = await EntryStats.refresh(context.container)
             while !Task.isCancelled {
                 await CurrencyService.refreshUSDIfStale(in: context)
                 try? await Task.sleep(for: .seconds(3600))
@@ -124,19 +134,12 @@ private struct SectionRail: View {
         .background(DS.panel)
     }
 
-    private func button(_ section: AppSection, badge: String? = nil) -> some View {
+    private func button(_ section: AppSection) -> some View {
         let selected = section == selection
         return Button { selection = section } label: {
             VStack(spacing: 4) {
                 Image(systemName: section.icon)
                     .font(.system(size: 15, weight: .regular).monospacedDigit())
-                    .overlay(alignment: .topTrailing) {
-                        if let badge {
-                            Image(systemName: badge)
-                                .font(.system(size: 8, weight: .medium).monospacedDigit())
-                                .offset(x: 9, y: -5)
-                        }
-                    }
                 Text(section.title)
                     .font(.system(size: 10.5, weight: .regular).monospacedDigit())
                     .lineLimit(1)
@@ -148,7 +151,7 @@ private struct SectionRail: View {
             .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle())
         .help(section.title)
     }
 }
@@ -169,8 +172,10 @@ private struct ImportNotice: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .medium).monospacedDigit())
                     .foregroundStyle(DS.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressOpacityButtonStyle())
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)

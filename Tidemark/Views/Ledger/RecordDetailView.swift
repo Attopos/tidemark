@@ -4,6 +4,7 @@ import SwiftData
 struct RecordDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.amountsHidden) private var amountsHidden
     @Bindable var transaction: Transaction
 
     @State private var editingField: RecordField?
@@ -12,21 +13,49 @@ struct RecordDetailView: View {
     private struct Row: Identifiable {
         let label: String
         let value: String
+        var isPlaceholder = false
+        var tint: Color? = nil
+        var account: Account? = nil
         var field: RecordField?
         var opensEditor: Bool { field != nil }
         var id: String { label }
     }
 
     private var none: String { tr("None") }
+    private var isFlow: Bool { transaction.kind == .expense || transaction.kind == .income }
+    private var isTransfer: Bool { transaction.kind == .transfer || transaction.kind == .liabilityPayment }
+
+    private var categoryTitle: String {
+        let parts = [transaction.category, transaction.subcategory].filter { !$0.isEmpty }.map(CategoryName.label)
+        if !parts.isEmpty { return parts.joined(separator: " · ") }
+        return transaction.kind.displayName
+    }
 
     private var typeText: String {
-        let isFlow = transaction.kind == .expense || transaction.kind == .income
-        let category = [transaction.category, transaction.subcategory].filter { !$0.isEmpty }.map(CategoryName.label).joined(separator: "-")
-        let kindName = isFlow ? transaction.kind.displayName
-                              : tr(LedgerExportType.canonical(transaction.category.isEmpty
-                                                              ? transaction.kind.displayName : transaction.category))
-        if isFlow { return category.isEmpty ? "(\(kindName))" : "(\(kindName)) \(category)" }
-        return "(\(transaction.kind.displayName)) \(kindName)"
+        if isFlow {
+            let parts = [transaction.category, transaction.subcategory].filter { !$0.isEmpty }.map(CategoryName.label)
+            return parts.isEmpty ? transaction.kind.displayName : "\(transaction.kind.displayName) · \(parts.joined(separator: " · "))"
+        }
+        let kindName = tr(LedgerExportType.canonical(transaction.category.isEmpty
+                                                      ? transaction.kind.displayName : transaction.category))
+        return "\(transaction.kind.displayName) · \(kindName)"
+    }
+
+    private var amountColor: Color {
+        if transaction.excludeFromStats { return DS.textSecondary }
+        switch transaction.kind {
+        case .income: return FlowPalette.income
+        case .expense: return FlowPalette.expense
+        default: return DS.textPrimary
+        }
+    }
+
+    private var heroAmountText: String {
+        switch transaction.kind {
+        case .expense: return Fmt.money(-transaction.amount, transaction.currencyCode)
+        case .income: return Fmt.money(transaction.amount, transaction.currencyCode, showSign: true)
+        default: return Fmt.money(transaction.amount, transaction.currencyCode)
+        }
     }
 
     private var ledger: String? {
@@ -53,55 +82,68 @@ struct RecordDetailView: View {
     }
 
     private var groups: [[Row]] {
-        let isFlow = transaction.kind == .expense || transaction.kind == .income
         var first = [Row(label: tr("Type"), value: typeText, field: isFlow ? .type : nil)]
         if let ledger { first.append(Row(label: tr("Ledger"), value: ledger)) }
 
         var second = [
-            Row(label: tr("Date"), value: Fmt.dateTime.string(from: transaction.date), field: .date),
-            Row(label: tr("Amount"), value: Fmt.money(transaction.amount, transaction.currencyCode), field: .amount),
+            Row(label: tr("Date"), value: Fmt.localizedDateTime(transaction.date), field: .date),
+            Row(label: tr("Amount"), value: Fmt.money(transaction.amount, transaction.currencyCode),
+                tint: amountColor, field: .amount),
             Row(label: tr("Currency"), value: currencyText, field: .currency),
         ]
-        if isFlow {
-            second.append(Row(label: tr("Account"), value: accountText(transaction.account), field: .account))
-        } else {
-            second.append(Row(label: tr("From account"), value: accountText(transaction.account), field: .account))
-            second.append(Row(label: tr("To account"), value: accountText(transaction.transferAccount), field: .toAccount))
+        if isTransfer {
+            second.append(Row(label: tr("From account"), value: accountText(transaction.account),
+                              isPlaceholder: transaction.account == nil, account: transaction.account, field: .account))
+            second.append(Row(label: tr("To account"), value: accountText(transaction.transferAccount),
+                              isPlaceholder: transaction.transferAccount == nil, account: transaction.transferAccount, field: .toAccount))
             if let target = transaction.transferAccount {
-                second.append(Row(label: tr("Arrived"), value: transaction.transferAmount.map { Fmt.money($0, target.currencyCode) } ?? none,
-                                  field: .arrived))
+                let arrived = transaction.transferAmount.map { Fmt.money($0, target.currencyCode) } ?? none
+                second.append(Row(label: tr("Arrived"), value: arrived,
+                                  isPlaceholder: transaction.transferAmount == nil, field: .arrived))
             }
+        } else {
+            second.append(Row(label: tr("Account"), value: accountText(transaction.account),
+                              isPlaceholder: transaction.account == nil, account: transaction.account, field: .account))
         }
 
         let remark = transaction.note.trimmingCharacters(in: .whitespacesAndNewlines)
         let third = [
-            Row(label: tr("Remark"), value: remark.isEmpty ? none : remark, field: .remark),
-            Row(label: tr("Address"), value: transaction.address.isEmpty ? none : transaction.address, field: .address),
+            Row(label: tr("Remark"), value: remark.isEmpty ? none : remark, isPlaceholder: remark.isEmpty, field: .remark),
+            Row(label: tr("Address"), value: transaction.address.isEmpty ? none : transaction.address,
+                isPlaceholder: transaction.address.isEmpty, field: .address),
         ]
 
         var fourth: [Row] = []
         if transaction.kind == .expense {
-            fourth.append(Row(label: tr("Discount"), value: money(transaction.discountAmount), field: .discount))
-            fourth.append(Row(label: tr("Refund"), value: money(transaction.refundAmount), field: .refund))
+            fourth.append(Row(label: tr("Discount"), value: money(transaction.discountAmount),
+                              isPlaceholder: transaction.discountAmount == 0, field: .discount))
+            fourth.append(Row(label: tr("Refund"), value: money(transaction.refundAmount),
+                              isPlaceholder: transaction.refundAmount == 0, field: .refund))
             var value = transaction.claimStatus.displayName
             if transaction.claimStatus == .claimed { value += " · \(money(transaction.claimAmount))" }
-            fourth.append(Row(label: tr("Reimbursement"), value: value, field: .reimbursement))
+            fourth.append(Row(label: tr("Reimbursement"), value: value,
+                              isPlaceholder: transaction.claimStatus == .none,
+                              tint: transaction.claimStatus == .pending ? DS.accentText : nil,
+                              field: .reimbursement))
         }
-        fourth.append(Row(label: tr("Fee"), value: money(transaction.feeAmount), field: .fee))
+        fourth.append(Row(label: tr("Fee"), value: money(transaction.feeAmount),
+                          isPlaceholder: transaction.feeAmount == 0, field: .fee))
         return [first, second, third, fourth].filter { !$0.isEmpty }
     }
 
     var body: some View {
+        let _ = amountsHidden
         VStack(spacing: 0) {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    actions
+                    heroCard
                     ForEach(Array(groups.enumerated()), id: \.offset) { _, rows in card(rows) }
                     if transaction.canBeExcluded { excludeCard }
+                    deleteCard
                 }
                 .padding(.horizontal, margin)
-                .padding(.top, 6)
+                .padding(.top, 4)
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
@@ -122,8 +164,10 @@ struct RecordDetailView: View {
             if let raw = note.object as? String, let field = RecordField(rawValue: raw) { open(field) }
         }
         #endif
-        .confirmationDialog(tr("Delete this record?"), isPresented: $confirmingDelete, titleVisibility: .visible) {
+        .confirmationDialog(trf("Delete %@?", Fmt.money(transaction.amount, transaction.currencyCode)),
+                            isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button(tr("Delete"), role: .destructive) {
+                Haptics.medium()
                 context.delete(transaction)
                 try? context.save()
                 dismiss()
@@ -147,16 +191,17 @@ struct RecordDetailView: View {
                 .foregroundStyle(DS.textPrimary)
             HStack {
                 Button { dismiss() } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .medium).monospacedDigit())
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .medium).monospacedDigit())
                         .foregroundStyle(DS.textPrimary)
                         .frame(width: 40, height: 40)
                         .background(DS.tile)
                         .clipShape(Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tr("Back"))
+                .buttonStyle(PressOpacityButtonStyle())
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel(tr("Close"))
                 Spacer()
             }
         }
@@ -165,35 +210,73 @@ struct RecordDetailView: View {
         .padding(.bottom, 12)
     }
 
-    private var actions: some View {
-        HStack(spacing: 12) {
-            actionTile(tr("Delete"), symbol: "trash", tint: FlowPalette.expense) { confirmingDelete = true }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func actionTile(_ title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 21, weight: .regular).monospacedDigit())
-                Text(title)
-                    .font(.system(size: 15, weight: .regular).monospacedDigit())
+    private var heroCard: some View {
+        VStack(spacing: 10) {
+            Button {
+                if isFlow { open(.type) }
+            } label: {
+                HStack(spacing: 10) {
+                    CategoryIcon(name: transaction.subcategory.isEmpty ? transaction.category : transaction.subcategory,
+                                 kind: transaction.kind, size: 42)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(categoryTitle)
+                            .font(.system(size: 17, weight: .medium).monospacedDigit())
+                            .foregroundStyle(DS.textPrimary)
+                            .lineLimit(1)
+                        Text(Fmt.localizedDateTime(transaction.date))
+                            .font(.system(size: 13).monospacedDigit())
+                            .foregroundStyle(DS.textTertiary)
+                    }
+                    Spacer(minLength: 0)
+                    if transaction.excludeFromStats {
+                        TagChip(text: tr("Not counted"), color: DS.textSecondary)
+                    } else if transaction.claimStatus == .pending {
+                        TagChip(text: tr("Pending"), color: DS.accentText)
+                    }
+                }
             }
-            .foregroundStyle(tint)
-            .frame(width: 92, height: 82)
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: DS.tileRadius, style: .continuous))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            Button { open(.amount) } label: {
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    Text(heroAmountText)
+                        .font(DS.money(34))
+                        .foregroundStyle(amountColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                    Spacer(minLength: 0)
+                    if transaction.kind == .expense && transaction.netAmount != transaction.amount {
+                        Text("\(tr("Net")) \(Fmt.money(transaction.netAmount, transaction.currencyCode))")
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .foregroundStyle(DS.textSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(DS.tile))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
         }
-        .buttonStyle(.plain)
+        .padding(18)
+        .background(DS.panel)
+        .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
     }
 
     private func card(_ rows: [Row]) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                Button { open(row.field) } label: { rowView(row) }
-                    .buttonStyle(.plain)
+                if row.opensEditor {
+                    Button {
+                        Haptics.light()
+                        open(row.field)
+                    } label: {
+                        rowView(row)
+                    }
+                    .buttonStyle(RowPressButtonStyle())
+                } else {
+                    rowView(row)
+                }
                 if index < rows.count - 1 {
                     Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
                 }
@@ -209,31 +292,38 @@ struct RecordDetailView: View {
     }
 
     private func rowView(_ row: Row) -> some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 12) {
             Text(row.label)
                 .font(.system(size: 16, weight: .regular).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
                 .fixedSize()
             Spacer(minLength: 12)
+            if let account = row.account {
+                AccountIcon(account: account, size: 22)
+            }
             Text(row.value)
                 .font(.system(size: 15, weight: .regular).monospacedDigit())
-                .foregroundStyle(DS.textSecondary)
+                .foregroundStyle(row.tint ?? (row.isPlaceholder ? DS.textTertiary : DS.textSecondary))
                 .multilineTextAlignment(.trailing)
                 .lineLimit(3)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .regular).monospacedDigit())
-                .foregroundStyle(DS.textTertiary)
-                .opacity(row.opensEditor ? 1 : 0)
+            if row.opensEditor {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .regular).monospacedDigit())
+                    .foregroundStyle(DS.textTertiary)
+            }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 16)
+        .padding(.vertical, 15)
         .frame(minHeight: 54)
         .contentShape(Rectangle())
     }
 
     private var excludeCard: some View {
         Toggle(isOn: Binding(get: { transaction.excludeFromStats },
-                             set: { _ in transaction.toggleExcluded(in: context) })) {
+                             set: { _ in
+                                 Haptics.selection()
+                                 transaction.toggleExcluded(in: context)
+                             })) {
             Text(transaction.kind == .income ? tr("Exclude from income") : tr("Exclude from expense"))
                 .font(.system(size: 16, weight: .regular).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
@@ -245,5 +335,26 @@ struct RecordDetailView: View {
         .frame(minHeight: 54)
         .background(DS.panel)
         .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+    }
+
+    private var deleteCard: some View {
+        Button {
+            Haptics.light()
+            confirmingDelete = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "trash")
+                    .font(.system(size: 16, weight: .medium))
+                Text(tr("Delete"))
+                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+            }
+            .foregroundStyle(FlowPalette.expense)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(DS.panel)
+            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
     }
 }

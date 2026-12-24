@@ -65,13 +65,14 @@ struct AccountTypePreset: Identifiable, Hashable {
 struct AccountEditor: View {
     let account: Account?
     let currentBalance: Decimal
+    var onDeleted: (() -> Void)? = nil
     @State private var path: [AccountTypePreset] = []
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Group {
             if let account {
-                AccountForm(account: account, preset: nil, currentBalance: currentBalance)
+                AccountForm(account: account, preset: nil, currentBalance: currentBalance, onDeleted: onDeleted)
             } else {
                 NavigationStack(path: $path) {
                     AccountTypePicker()
@@ -127,58 +128,96 @@ private struct SheetHeader<Trailing: View>: View {
 
 struct AccountTypePicker: View {
     @State private var folded: Set<AccountGroup> = []
+    @State private var query = ""
+
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+
+    private func presets(for group: AccountGroup) -> [AccountTypePreset] {
+        let inGroup = AccountTypePreset.all.filter { $0.group == group }
+        guard !trimmedQuery.isEmpty else { return inGroup }
+        return inGroup.filter {
+            $0.label.lowercased().contains(trimmedQuery) || tr($0.label).lowercased().contains(trimmedQuery)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             SheetHeader(title: tr("Choose Type"), back: false) { EmptyView() }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(DS.textTertiary)
+                TextField(tr("Search"), text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .autocorrectionDisabled()
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(DS.textTertiary)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(PressOpacityButtonStyle())
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(DS.bgElevated)
+            .clipShape(RoundedRectangle(cornerRadius: DS.smallRadius, style: .continuous))
+            .padding(.horizontal, AccountForm.margin)
+            .padding(.bottom, 10)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(AccountGroup.allCases) { group in
-                        let presets = AccountTypePreset.all.filter { $0.group == group }
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                if folded.contains(group) { folded.remove(group) } else { folded.insert(group) }
+                        let items = presets(for: group)
+                        if !items.isEmpty {
+                            let isFolded = trimmedQuery.isEmpty && folded.contains(group)
+                            Button {
+                                Haptics.light()
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    if folded.contains(group) { folded.remove(group) } else { folded.insert(group) }
+                                }
+                            } label: {
+                                HStack {
+                                    Text(group.displayName)
+                                        .font(.system(size: 17, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(DS.textPrimary)
+                                    Spacer()
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 13, weight: .regular).monospacedDigit())
+                                        .foregroundStyle(DS.textTertiary)
+                                        .rotationEffect(.degrees(isFolded ? -90 : 0))
+                                }
+                                .padding(.top, 12)
+                                .contentShape(Rectangle())
                             }
-                        } label: {
-                            HStack {
-                                Text(group.displayName)
-                                    .font(.system(size: 17, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(DS.textPrimary)
-                                Spacer()
-                                Image(systemName: folded.contains(group) ? "chevron.right" : "chevron.down")
-                                    .font(.system(size: 13, weight: .regular).monospacedDigit())
-                                    .foregroundStyle(DS.textTertiary)
-                            }
-                            .padding(.top, 12)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        if !folded.contains(group) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(presets.enumerated()), id: \.element.id) { index, preset in
-                                    NavigationLink(value: preset) {
-                                        HStack(spacing: 14) {
-                                            AccountBrandBadge(brand: preset.brand, size: 38)
-                                            Text(tr(preset.label))
-                                                .font(.system(size: 16, weight: .medium).monospacedDigit())
-                                                .foregroundStyle(DS.textPrimary)
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: 12, weight: .regular).monospacedDigit())
-                                                .foregroundStyle(DS.textTertiary)
+                            .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
+                            if !isFolded {
+                                VStack(spacing: 0) {
+                                    ForEach(Array(items.enumerated()), id: \.element.id) { index, preset in
+                                        NavigationLink(value: preset) {
+                                            HStack(spacing: 14) {
+                                                AccountBrandBadge(brand: preset.brand, size: 38)
+                                                Text(tr(preset.label))
+                                                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                                                    .foregroundStyle(DS.textPrimary)
+                                                Spacer()
+                                                Image(systemName: "chevron.right")
+                                                    .font(.system(size: 12, weight: .regular).monospacedDigit())
+                                                    .foregroundStyle(DS.textTertiary)
+                                            }
+                                            .padding(.horizontal, 18)
+                                            .padding(.vertical, 12)
+                                            .contentShape(Rectangle())
                                         }
-                                        .padding(.horizontal, 18)
-                                        .padding(.vertical, 12)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    if index < presets.count - 1 {
-                                        Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 70)
+                                        .buttonStyle(RowPressButtonStyle())
+                                        if index < items.count - 1 {
+                                            Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 70)
+                                        }
                                     }
                                 }
+                                .background(DS.panel)
+                                .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
                             }
-                            .background(DS.panel)
-                            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
                         }
                     }
                 }
@@ -186,6 +225,7 @@ struct AccountTypePicker: View {
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
         }
         .background(DS.page)
         #if os(iOS)
@@ -195,6 +235,7 @@ struct AccountTypePicker: View {
 }
 
 struct AccountForm: View {
+    @Environment(AppState.self) private var app
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query private var allAccounts: [Account]
@@ -203,6 +244,7 @@ struct AccountForm: View {
     let preset: AccountTypePreset?
     let currentBalance: Decimal
     let onSaved: (() -> Void)?
+    let onDeleted: (() -> Void)?
 
     static var margin: CGFloat {
         #if os(iOS)
@@ -229,9 +271,16 @@ struct AccountForm: View {
     @State private var note: String
     @State private var counted: Bool
     @State private var archived: Bool
+    @State private var canDelete = false
+    @State private var confirmingDelete = false
+    @FocusState private var focusedField: Field?
 
-    init(account: Account?, preset: AccountTypePreset?, currentBalance: Decimal, onSaved: (() -> Void)? = nil) {
+    private enum Field: Hashable { case name, balance, cardNumber, typeLabel, note, limit, billing, repayment }
+
+    init(account: Account?, preset: AccountTypePreset?, currentBalance: Decimal,
+         onSaved: (() -> Void)? = nil, onDeleted: (() -> Void)? = nil) {
         self.onSaved = onSaved
+        self.onDeleted = onDeleted
         self.account = account
         self.preset = preset
         self.currentBalance = currentBalance
@@ -255,11 +304,13 @@ struct AccountForm: View {
     private var owes: Bool { group == .credit || group == .payable }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
 
-    private var nameTaken: Bool {
-        allAccounts.contains {
+    private var conflictingAccount: Account? {
+        allAccounts.first {
             $0.id != account?.id && $0.name.trimmingCharacters(in: .whitespaces).lowercased() == trimmedName.lowercased()
         }
     }
+
+    private var nameTaken: Bool { conflictingAccount != nil }
 
     private var resolvedKind: AccountKind {
         if let kind = preset?.kind { return kind }
@@ -280,7 +331,26 @@ struct AccountForm: View {
         return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
     }
 
-    private var canSave: Bool { !trimmedName.isEmpty && !nameTaken && balance != nil }
+    private func parsedDay(_ text: String) -> (valid: Bool, value: Int?) {
+        let cleaned = text.trimmingCharacters(in: .whitespaces)
+        if cleaned.isEmpty { return (true, nil) }
+        guard let v = Int(cleaned), (1...31).contains(v) else { return (false, nil) }
+        return (true, v)
+    }
+
+    private var parsedLimit: (valid: Bool, value: Decimal?) {
+        let cleaned = limitText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
+        if cleaned.isEmpty { return (true, nil) }
+        guard let v = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")), v >= 0 else { return (false, nil) }
+        return (true, v)
+    }
+
+    private var creditFieldsValid: Bool {
+        guard group == .credit else { return true }
+        return parsedLimit.valid && parsedDay(billingText).valid && parsedDay(repaymentText).valid
+    }
+
+    private var canSave: Bool { !trimmedName.isEmpty && !nameTaken && balance != nil && creditFieldsValid }
 
     private var showsCardNumber: Bool {
         preset?.asksCardNumber ?? true || !cardNumber.isEmpty
@@ -298,7 +368,7 @@ struct AccountForm: View {
                         .background(canSave ? DS.accent : DS.tile)
                         .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressOpacityButtonStyle())
                 .disabled(!canSave)
                 .keyboardShortcut(.defaultAction)
             }
@@ -314,9 +384,26 @@ struct AccountForm: View {
                     .padding(.vertical, 6)
 
                     card {
-                        textRow(tr("Name"), text: $name, prompt: tr("e.g. BOC, WeChat"))
+                        textRow(tr("Name"), text: $name, prompt: tr("e.g. BOC, WeChat"), field: .name)
+                        if let conflict = conflictingAccount {
+                            Text(conflict.isArchived
+                                 ? tr("An archived account already has this name.")
+                                 : tr("Another account already has this name."))
+                                .font(.system(size: 12.5).monospacedDigit())
+                                .foregroundStyle(FlowPalette.expense)
+                                .padding(.horizontal, 18)
+                                .padding(.bottom, 10)
+                        }
                         divider
-                        textRow(owes ? tr("Owed now") : tr("Balance"), text: $balanceText, prompt: "0.00", amount: true)
+                        textRow(owes ? tr("Owed now") : tr("Balance"), text: $balanceText, prompt: "0.00",
+                                keyboard: .signedAmount, field: .balance)
+                        if balance == nil {
+                            Text(tr("Enter a valid number"))
+                                .font(.system(size: 12.5).monospacedDigit())
+                                .foregroundStyle(FlowPalette.expense)
+                                .padding(.horizontal, 18)
+                                .padding(.bottom, 10)
+                        }
                         divider
                         HStack {
                             label(tr("Currency"))
@@ -333,31 +420,74 @@ struct AccountForm: View {
                         }
                         .padding(.horizontal, 18)
                         .frame(minHeight: 54)
+                        if account != nil {
+                            divider
+                            HStack {
+                                label(tr("Group"))
+                                Spacer()
+                                Picker("", selection: $group) {
+                                    ForEach(AccountGroup.allCases) { item in
+                                        Text(item.displayName).tag(item)
+                                    }
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.menu)
+                                .tint(DS.textSecondary)
+                                .fixedSize()
+                            }
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 54)
+                        }
                     }
-                    if nameTaken {
-                        Text(tr("Another account already has this name."))
+
+                    if account != nil {
+                        Text(tr("Changing this moves the opening balance; records stay as they are."))
                             .font(.system(size: 13).monospacedDigit())
-                            .foregroundStyle(FlowPalette.expense)
-                            .padding(.leading, 18)
+                            .foregroundStyle(DS.textTertiary)
+                            .padding(.horizontal, 18)
                     }
 
                     card {
                         if showsCardNumber {
-                            textRow(tr("Card number"), text: $cardNumber, prompt: tr("Optional"))
+                            textRow(tr("Card number"), text: $cardNumber, prompt: tr("Optional"), field: .cardNumber)
                             divider
                         }
-                        textRow(tr("Type"), text: $typeLabel, prompt: tr("Optional"))
+                        textRow(tr("Type"), text: $typeLabel, prompt: tr("Optional"), field: .typeLabel)
                         divider
-                        textRow(tr("Description"), text: $note, prompt: tr("Optional"))
+                        textRow(tr("Description"), text: $note, prompt: tr("Optional"), field: .note)
                     }
 
                     if group == .credit {
                         card {
-                            textRow(tr("Credit limit"), text: $limitText, prompt: tr("Optional"), amount: true)
+                            textRow(tr("Credit limit"), text: $limitText, prompt: tr("Optional"),
+                                    keyboard: .amount, field: .limit)
+                            if !parsedLimit.valid {
+                                Text(tr("Enter a valid number"))
+                                    .font(.system(size: 12.5).monospacedDigit())
+                                    .foregroundStyle(FlowPalette.expense)
+                                    .padding(.horizontal, 18)
+                                    .padding(.bottom, 10)
+                            }
                             divider
-                            textRow(tr("Statement day"), text: $billingText, prompt: "1–31", amount: true)
+                            textRow(tr("Statement day"), text: $billingText, prompt: "1–31",
+                                    keyboard: .integer, field: .billing)
+                            if !parsedDay(billingText).valid {
+                                Text(tr("Enter a day between 1 and 31"))
+                                    .font(.system(size: 12.5).monospacedDigit())
+                                    .foregroundStyle(FlowPalette.expense)
+                                    .padding(.horizontal, 18)
+                                    .padding(.bottom, 10)
+                            }
                             divider
-                            textRow(tr("Payment day"), text: $repaymentText, prompt: "1–31", amount: true)
+                            textRow(tr("Payment day"), text: $repaymentText, prompt: "1–31",
+                                    keyboard: .integer, field: .repayment)
+                            if !parsedDay(repaymentText).valid {
+                                Text(tr("Enter a day between 1 and 31"))
+                                    .font(.system(size: 12.5).monospacedDigit())
+                                    .foregroundStyle(FlowPalette.expense)
+                                    .padding(.horizontal, 18)
+                                    .padding(.bottom, 10)
+                            }
                         }
                     }
 
@@ -369,11 +499,33 @@ struct AccountForm: View {
                         }
                     }
 
-                    if account != nil {
-                        Text(tr("Changing this moves the opening balance; records stay as they are."))
-                            .font(.system(size: 13).monospacedDigit())
-                            .foregroundStyle(DS.textTertiary)
-                            .padding(.horizontal, 18)
+                    if canDelete, let account {
+                        Button {
+                            Haptics.light()
+                            confirmingDelete = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "trash").font(.system(size: 15, weight: .medium))
+                                Text(tr("Delete account")).font(.system(size: 16, weight: .medium))
+                            }
+                            .foregroundStyle(FlowPalette.expense)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(DS.panel)
+                            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                        }
+                        .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
+                        .confirmationDialog(trf("Delete “%@”?", account.name),
+                                            isPresented: $confirmingDelete, titleVisibility: .visible) {
+                            Button(tr("Delete"), role: .destructive) {
+                                Haptics.medium()
+                                onDeleted?()
+                                dismissAll()
+                                context.delete(account)
+                                try? context.save()
+                            }
+                            Button(tr("Cancel"), role: .cancel) {}
+                        }
                     }
                 }
                 .padding(.horizontal, Self.margin)
@@ -383,10 +535,31 @@ struct AccountForm: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(DS.page)
+        .onAppear {
+            if account == nil { currency = app.baseCurrency }
+            if let account {
+                let id = account.id
+                let desc = FetchDescriptor<Transaction>(predicate: #Predicate {
+                    $0.account?.id == id || $0.transferAccount?.id == id
+                })
+                canDelete = ((try? context.fetchCount(desc)) ?? 1) == 0
+            }
+        }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if focusedField != nil {
+                    Spacer()
+                    Button(tr("Done")) { focusedField = nil }
+                        .foregroundStyle(DS.accentText)
+                }
+            }
+        }
         #endif
     }
+
+    fileprivate enum KeyboardKind { case text, amount, signedAmount, integer }
 
     private var divider: some View {
         Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
@@ -405,7 +578,8 @@ struct AccountForm: View {
             .fixedSize()
     }
 
-    private func textRow(_ title: String, text: Binding<String>, prompt: String, amount: Bool = false) -> some View {
+    private func textRow(_ title: String, text: Binding<String>, prompt: String,
+                         keyboard: KeyboardKind = .text, field: Field) -> some View {
         HStack(spacing: 14) {
             label(title)
             TextField("", text: text, prompt: Text(prompt).foregroundStyle(DS.textTertiary))
@@ -414,7 +588,10 @@ struct AccountForm: View {
                 .foregroundStyle(DS.textSecondary)
                 .multilineTextAlignment(.trailing)
                 .autocorrectionDisabled()
-                .modifier(AmountField(on: amount))
+                .focused($focusedField, equals: field)
+                .submitLabel(.done)
+                .onSubmit { focusedField = nil }
+                .modifier(FieldKeyboard(kind: keyboard))
         }
         .padding(.horizontal, 18)
         .frame(minHeight: 54)
@@ -436,14 +613,9 @@ struct AccountForm: View {
         target.kind = resolvedKind
         target.cardNumber = cardNumber.trimmingCharacters(in: .whitespaces)
         target.typeLabel = typeLabel.trimmingCharacters(in: .whitespaces)
-        func day(_ text: String) -> Int? {
-            Int(text.trimmingCharacters(in: .whitespaces)).flatMap { (1...31).contains($0) ? $0 : nil }
-        }
-        target.creditLimit = group == .credit
-            ? Decimal(string: limitText.replacingOccurrences(of: ",", with: ""), locale: Locale(identifier: "en_US_POSIX"))
-            : nil
-        target.billingDay = group == .credit ? day(billingText) : nil
-        target.repaymentDay = group == .credit ? day(repaymentText) : nil
+        target.creditLimit = group == .credit ? parsedLimit.value : nil
+        target.billingDay = group == .credit ? parsedDay(billingText).value : nil
+        target.repaymentDay = group == .credit ? parsedDay(repaymentText).value : nil
         target.currencyCode = currency
         target.note = note
         target.includeInNetWorth = counted
@@ -453,6 +625,7 @@ struct AccountForm: View {
         target.openingBalance += entered - currentBalance.rounded(2)
         if account == nil { context.insert(target) }
         try? context.save()
+        Haptics.success()
         dismissAll()
     }
 
@@ -461,9 +634,14 @@ struct AccountForm: View {
     }
 }
 
-private struct AmountField: ViewModifier {
-    let on: Bool
+private struct FieldKeyboard: ViewModifier {
+    let kind: AccountForm.KeyboardKind
     func body(content: Content) -> some View {
-        if on { content.signedAmountKeyboard() } else { content }
+        switch kind {
+        case .text: content
+        case .amount: content.amountKeyboard()
+        case .signedAmount: content.signedAmountKeyboard()
+        case .integer: content.integerKeyboard()
+        }
     }
 }

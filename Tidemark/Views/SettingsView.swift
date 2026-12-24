@@ -55,8 +55,8 @@ struct SettingsView: View {
                         app.restoreBackup(context)
                     }
                 }
-                if app.backupFailed, let message = app.backupMessage {
-                    MacSetupNote(text: message)
+                if let message = app.backupMessage {
+                    MacSetupNote(text: message, failed: app.backupFailed)
                 }
 
                 MacSetupCard {
@@ -80,6 +80,9 @@ struct SettingsView: View {
                 MacSetupCard {
                     MacSetupMenu(icon: "sun.max.fill", color: .yellow, title: tr("Appearance"),
                                  options: AppAppearance.allCases, selection: $app.appearance) { $0.title }
+                    MacSetupDivider()
+                    MacSetupMenu(icon: "banknote.fill", color: .blue, title: tr("Currency"),
+                                 options: AppState.baseCurrencies, selection: $app.baseCurrency) { "\(Fmt.symbol(for: $0)) \($0)" }
                 }
 
                 MacSetupCard {
@@ -180,6 +183,7 @@ private struct MacSetupMenu<Option: Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
     let label: (Option) -> String
+    @State private var hovering = false
 
     var body: some View {
         Menu {
@@ -203,10 +207,12 @@ private struct MacSetupMenu<Option: Hashable>: View {
                     .font(.system(size: 11, weight: .regular).monospacedDigit())
                     .foregroundStyle(DS.textTertiary)
             }
+            .background(hovering ? DS.tile.opacity(0.6) : Color.clear)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -221,10 +227,11 @@ private struct MacSetupDivider: View {
 
 private struct MacSetupNote: View {
     let text: String
+    var failed = true
 
     var body: some View {
         Text(text)
-            .foregroundStyle(DS.warning)
+            .foregroundStyle(failed ? DS.warning : DS.textSecondary)
             .font(DS.caption)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, alignment: .leading)

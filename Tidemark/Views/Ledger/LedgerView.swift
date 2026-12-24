@@ -11,9 +11,9 @@ struct LedgerView: View {
     @State private var selectedDay: Date? = Calendar.current.startOfDay(for: Date())
     @State private var search = ""
     @State private var editing: Transaction?
-    @State private var creating = false
 
     var body: some View {
+        let _ = app.amountsHidden
         @Bindable var app = app
         let snapshot = LedgerSnapshot(transactions: transactions, accounts: accounts, rates: rates,
                                       code: app.baseCurrency)
@@ -58,17 +58,17 @@ struct LedgerView: View {
                 }
                 .padding(.horizontal, columns == 1 ? 20 : DS.pagePadding)
                 .padding(.top, columns == 1 ? 24 : 38)
-                .padding(.bottom, DS.pagePadding)
+                .padding(.bottom, 110)
                 .frame(maxWidth: 1500, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
         }
         .background(DS.page)
         .sheet(item: $editing) { RecordDetailView(transaction: $0) }
-        .sheet(isPresented: $creating) {
-            QuickEntryView(defaultDate: selectedDay)
-        }
+        .onAppear { app.entryDefaultDate = selectedDay }
+        .onChange(of: selectedDay) { _, day in app.entryDefaultDate = day }
         .onChange(of: app.cashPeriod) { _, period in
+            if let day = selectedDay, period.contains(day) { return }
             let today = Calendar.current.startOfDay(for: Date())
             selectedDay = period.contains(today) ? today : nil
         }
@@ -158,7 +158,7 @@ struct LedgerView: View {
                                 details: [(tr("Assets"), Fmt.money(net.assets, code)), (tr("Debts"), Fmt.money(net.debts, code))])
         return Group {
             if stacked {
-                VStack(spacing: DS.gridGap) { expense; assets }
+                VStack(spacing: DS.gridGap) { expense; claims; assets }
             } else {
                 HStack(alignment: .top, spacing: DS.gridGap) { expense; claims; assets }
             }
@@ -167,8 +167,7 @@ struct LedgerView: View {
 
     private func dayColumn(period: CashPeriod, entries: [CashEntry], code: String) -> some View {
         @Bindable var app = app
-        return
-        VStack(spacing: DS.gridGap) {
+        return VStack(spacing: DS.gridGap) {
             if period.unit == .month {
                 Panel {
                     MonthCalendar(period: $app.cashPeriod, entries: entries, code: code, selectedDay: $selectedDay)
@@ -211,6 +210,7 @@ struct LedgerView: View {
 }
 
 struct MonthCalendar: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     @Binding var period: CashPeriod
     let entries: [CashEntry]
     let code: String
@@ -252,6 +252,7 @@ struct MonthCalendar: View {
     }
 
     var body: some View {
+        let _ = amountsHidden
         VStack(spacing: 6) {
             HStack(spacing: 4) {
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
@@ -271,32 +272,40 @@ struct MonthCalendar: View {
         let bucket = cell.bucket
         let selected = cell.inMonth && (selectedDay.map { calendar.isDate($0, inSameDayAs: bucket.start) } ?? false)
         let isToday = calendar.isDateInToday(bucket.start)
-        let begun = bucket.start <= Date()
-        let ink: Color? = nil
+        let hasActivity = bucket.expense > 0 || bucket.income > 0
         return Button {
-            if !cell.inMonth { period = CashPeriod(unit: .month, containing: bucket.start) }
-            selectedDay = bucket.start
+            Haptics.selection()
+            if !cell.inMonth {
+                selectedDay = bucket.start
+                period = CashPeriod(unit: .month, containing: bucket.start)
+            } else {
+                selectedDay = selected ? nil : bucket.start
+            }
         } label: {
             VStack(spacing: 1) {
                 Text("\(calendar.component(.day, from: bucket.start))")
-                    .font(.system(size: 13, weight: isToday ? .semibold : .medium).monospacedDigit())
+                    .font(.system(size: 13, weight: isToday || selected ? .semibold : .medium).monospacedDigit())
                     .foregroundStyle(selected || isToday ? DS.accentText : DS.textPrimary)
-                Text(begun ? "-\(compact(bucket.expense))" : " ")
-                    .foregroundStyle(ink ?? (bucket.expense > 0 ? FlowPalette.expense : DS.textTertiary))
-                Text(begun ? "+\(compact(bucket.income))" : " ")
-                    .foregroundStyle(ink ?? (bucket.income > 0 ? FlowPalette.income : DS.textTertiary))
+                Text(bucket.expense > 0 ? "-\(compact(bucket.expense))" : " ")
+                    .foregroundStyle(FlowPalette.expense)
+                Text(bucket.income > 0 ? "+\(compact(bucket.income))" : " ")
+                    .foregroundStyle(FlowPalette.income)
             }
             .font(.system(size: 9.5, weight: .regular).monospacedDigit())
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity)
             .frame(height: 50)
-            .background(selected ? DS.accentDark : DS.tile.opacity(bucket.expense > 0 || bucket.income > 0 ? 1 : 0.45))
+            .background(selected ? DS.accentDark : DS.tile.opacity(hasActivity ? 1 : 0.4))
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(isToday && !selected ? DS.accentText.opacity(0.6) : .clear, lineWidth: 1)
+            )
             .opacity(cell.inMonth ? 1 : 0.4)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle(scale: 0.96))
     }
 
     private func compact(_ amount: Decimal) -> String {

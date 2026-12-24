@@ -929,10 +929,13 @@ final class CloudSync {
 
 #if canImport(UIKit)
 final class SyncPushDelegate: NSObject, UIApplicationDelegate {
-    func application(_ application: UIApplication,
-                     didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
-        await MainActor.run { CloudSync.current?.pushArrived() }
-        return .newData
+    nonisolated func application(_ application: UIApplication,
+                                 didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                                 fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task { @MainActor in
+            CloudSync.current?.pushArrived()
+            completionHandler(.newData)
+        }
     }
 }
 #elseif canImport(AppKit)

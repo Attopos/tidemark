@@ -160,6 +160,7 @@ extension CashPeriod {
 }
 
 struct StatTile: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let title: String
     let value: Decimal
     let code: String
@@ -168,6 +169,7 @@ struct StatTile: View {
     var isCount = false
 
     var body: some View {
+        let _ = amountsHidden
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.system(size: 12.5, weight: .regular).monospacedDigit())
@@ -188,12 +190,14 @@ struct StatTile: View {
 }
 
 struct HeroFigure: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let title: String
     let value: Decimal?
     let code: String
     let details: [(String, String)]
 
     var body: some View {
+        let _ = amountsHidden
         Panel {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title)
@@ -220,6 +224,7 @@ struct HeroFigure: View {
 }
 
 struct FlowBarsPanel: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let buckets: [CashBucket]
     let summary: CashSummary
     let period: CashPeriod
@@ -275,8 +280,9 @@ struct FlowBarsPanel: View {
     }
 
     var body: some View {
+        let _ = amountsHidden
         Panel(title: tr("Statistics"), accessory: {
-            Button { asLine.toggle() } label: {
+                Button { asLine.toggle() } label: {
                 Image(systemName: asLine ? "chart.bar" : "chart.xyaxis.line")
                     .font(.system(size: 12, weight: .regular).monospacedDigit())
                     .foregroundStyle(DS.textSecondary)
@@ -284,9 +290,10 @@ struct FlowBarsPanel: View {
                     .background(DS.tile)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressOpacityButtonStyle())
             .help(asLine ? tr("Show as bars") : tr("Show as a line"))
         }) {
+            let lineColor = color(mode == .balance ? summary.balance : 1)
             VStack(spacing: 10) {
                 Text(focusLabel)
                     .font(.system(size: 12.5, weight: .regular).monospacedDigit())
@@ -302,25 +309,19 @@ struct FlowBarsPanel: View {
                             if bucket.start <= Date() {
                                 AreaMark(x: .value("Date", bucket.start, unit: unit),
                                          y: .value("Amount", value(bucket).doubleValue))
-                                    .foregroundStyle(color(1).opacity(0.15))
+                                    .foregroundStyle(lineColor.opacity(0.15))
                                     .interpolationMethod(.monotone)
                                 LineMark(x: .value("Date", bucket.start, unit: unit),
                                          y: .value("Amount", value(bucket).doubleValue),
                                          series: .value("Part", "past"))
-                                    .foregroundStyle(color(1))
+                                    .foregroundStyle(lineColor)
                                     .lineStyle(StrokeStyle(lineWidth: 2))
                                     .interpolationMethod(.monotone)
-                            }
-                            if bucket.start > Date() {
-                                LineMark(x: .value("Date", bucket.start, unit: unit), y: .value("Amount", 0),
-                                         series: .value("Part", "ahead"))
-                                    .foregroundStyle(color(1))
-                                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                             }
                             if focus?.start == bucket.start {
                                 PointMark(x: .value("Date", bucket.start, unit: unit),
                                           y: .value("Amount", value(bucket).doubleValue))
-                                    .foregroundStyle(color(1))
+                                    .foregroundStyle(lineColor)
                             }
                         } else {
                             BarMark(x: .value("Date", bucket.start, unit: unit),
@@ -329,6 +330,11 @@ struct FlowBarsPanel: View {
                                 .cornerRadius(3)
                                 .opacity(focus == nil || focus?.start == bucket.start ? 1 : 0.55)
                         }
+                    }
+                    if let focus, hovered != nil {
+                        RuleMark(x: .value("Focus", focus.start, unit: unit))
+                            .foregroundStyle(DS.border)
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     }
                     if average != 0 {
                         RuleMark(y: .value("Average", average.doubleValue))
@@ -367,6 +373,7 @@ struct FlowBarsPanel: View {
 struct NetTrendPanel: View {
     enum Series: String, CaseIterable { case net, assets, debts }
 
+    @Environment(\.amountsHidden) private var amountsHidden
     let points: [NetAssetPoint]
     let period: CashPeriod
     let code: String
@@ -389,77 +396,90 @@ struct NetTrendPanel: View {
     }
 
     var body: some View {
+        let _ = amountsHidden
         let ahead: [(Date, Double)] = {
             guard let last = points.last else { return [] }
             return period.bucketStarts().filter { $0 >= last.date }.map { ($0, value(last).doubleValue) }
         }()
         Panel(title: tr("Cash net assets")) {
-            VStack(spacing: 10) {
-                if let focus {
-                    Text("\(Fmt.dateShort.string(from: focus.date))  \(Fmt.money(value(focus), code))")
+            if points.isEmpty {
+                Text(tr("No records in this period"))
+                    .font(DS.caption)
+                    .foregroundStyle(DS.textTertiary)
+                    .frame(maxWidth: .infinity, minHeight: 140)
+            } else {
+                let delta: Decimal? = points.count >= 2 ? value(points.last!) - value(points.first!) : nil
+                VStack(spacing: 10) {
+                    if let focus {
+                        HStack(spacing: 6) {
+                            Text("\(Fmt.compactDate(focus.date))  \(Fmt.money(value(focus), code))")
+                                .foregroundStyle(DS.textSecondary)
+                            if hovered == nil, let delta, delta != 0 {
+                                Text(Fmt.money(delta, code, showSign: true))
+                                    .foregroundStyle((series == .debts ? delta <= 0 : delta >= 0)
+                                                     ? FlowPalette.income : FlowPalette.expense)
+                            }
+                        }
                         .font(.system(size: 12.5, weight: .regular).monospacedDigit())
-                        .foregroundStyle(DS.textSecondary)
                         .lineLimit(1)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(DS.tile)
                         .clipShape(Capsule())
-                }
-                Chart {
-                    ForEach(points) { point in
-                        AreaMark(x: .value("Date", point.date), y: .value("Value", value(point).doubleValue))
-                            .foregroundStyle(color.opacity(0.18))
-                            .interpolationMethod(.monotone)
-                        LineMark(x: .value("Date", point.date), y: .value("Value", value(point).doubleValue))
-                            .foregroundStyle(color)
-                            .lineStyle(StrokeStyle(lineWidth: 2))
-                            .interpolationMethod(.monotone)
                     }
-                    if let last = points.last, let end = ahead.last?.0, end > last.date {
-                        RectangleMark(xStart: .value("Date", last.date), xEnd: .value("Date", end),
-                                      yStart: .value("Base", 0), yEnd: .value("Value", value(last).doubleValue))
-                            .foregroundStyle(color.opacity(0.08))
-                        RuleMark(xStart: .value("Date", last.date), xEnd: .value("Date", end),
-                                 y: .value("Value", value(last).doubleValue))
-                            .foregroundStyle(color)
-                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    Chart {
+                        ForEach(points) { point in
+                            AreaMark(x: .value("Date", point.date), y: .value("Value", value(point).doubleValue))
+                                .foregroundStyle(color.opacity(0.18))
+                                .interpolationMethod(.monotone)
+                            LineMark(x: .value("Date", point.date), y: .value("Value", value(point).doubleValue))
+                                .foregroundStyle(color)
+                                .lineStyle(StrokeStyle(lineWidth: 2))
+                                .interpolationMethod(.monotone)
+                        }
+                        if let last = points.last, let end = ahead.last?.0, end > last.date {
+                            RuleMark(xStart: .value("Date", last.date), xEnd: .value("Date", end),
+                                     y: .value("Value", value(last).doubleValue))
+                                .foregroundStyle(color.opacity(0.7))
+                                .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        }
+                        if let focus {
+                            PointMark(x: .value("Date", focus.date), y: .value("Value", value(focus).doubleValue))
+                                .symbol(Circle().strokeBorder(lineWidth: 2))
+                                .symbolSize(60)
+                                .foregroundStyle(color)
+                        }
                     }
-                    if let focus {
-                        PointMark(x: .value("Date", focus.date), y: .value("Value", value(focus).doubleValue))
-                            .symbol(Circle().strokeBorder(lineWidth: 2))
-                            .symbolSize(60)
-                            .foregroundStyle(color)
-                    }
-                }
-                .chartXSelection(value: $hovered)
-                .chartXScale(domain: period.start...period.end())
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                        AxisGridLine().foregroundStyle(DS.border.opacity(0.6))
-                        AxisValueLabel {
-                            if let amount = value.as(Double.self) {
-                                Text(Fmt.moneyCompact(Decimal(amount), code))
-                                    .font(.system(size: 10.5).monospacedDigit())
-                                    .foregroundStyle(DS.textTertiary)
+                    .chartXSelection(value: $hovered)
+                    .chartXScale(domain: period.start...period.end())
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .chartYAxis {
+                        AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                            AxisGridLine().foregroundStyle(DS.border.opacity(0.6))
+                            AxisValueLabel {
+                                if let amount = value.as(Double.self) {
+                                    Text(Fmt.moneyCompact(Decimal(amount), code))
+                                        .font(.system(size: 10.5).monospacedDigit())
+                                        .foregroundStyle(DS.textTertiary)
+                                }
                             }
                         }
                     }
-                }
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 5)) { _ in
-                        AxisValueLabel(format: period.bucketComponent == .day
-                                       ? .dateTime.month(.defaultDigits).day() : .dateTime.month(.abbreviated))
-                            .font(.system(size: 10.5).monospacedDigit())
-                            .foregroundStyle(DS.textTertiary)
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                            AxisValueLabel(format: period.bucketComponent == .day
+                                           ? .dateTime.month(.defaultDigits).day() : .dateTime.month(.abbreviated))
+                                .font(.system(size: 10.5).monospacedDigit())
+                                .foregroundStyle(DS.textTertiary)
+                        }
                     }
-                }
-                .frame(height: 170)
-                CapsuleSwitch(options: Series.allCases, selection: $series, compact: true) {
-                    switch $0 {
-                    case .net: return tr("Net")
-                    case .assets: return tr("Assets")
-                    case .debts: return tr("Debts")
+                    .frame(height: 170)
+                    CapsuleSwitch(options: Series.allCases, selection: $series, compact: true) {
+                        switch $0 {
+                        case .net: return tr("Net")
+                        case .assets: return tr("Assets")
+                        case .debts: return tr("Debts")
+                        }
                     }
                 }
             }
@@ -468,6 +488,7 @@ struct NetTrendPanel: View {
 }
 
 struct CategoryPanel: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let entries: [CashEntry]
     let period: CashPeriod
     let code: String
@@ -477,6 +498,7 @@ struct CategoryPanel: View {
     @State private var level: CategoryLevel = .first
     @State private var expanded = false
     @State private var hovered: String?
+    @State private var selectedAngle: Double?
 
     private static let collapsedCount = 10
 
@@ -484,7 +506,18 @@ struct CategoryPanel: View {
         CashflowAnalytics.categories(entries, kind: kind, level: level, in: period)
     }
 
+    private func statAt(angle: Double?, in stats: [CategoryStat]) -> CategoryStat? {
+        guard let angle else { return nil }
+        var sum = 0.0
+        for stat in stats {
+            sum += stat.amount.doubleValue
+            if angle <= sum { return stat }
+        }
+        return stats.last
+    }
+
     var body: some View {
+        let _ = amountsHidden
         let stats = self.stats
         let total = stats.reduce(Decimal(0)) { $0 + $1.amount }
         Panel(title: tr("Categories")) {
@@ -521,25 +554,33 @@ struct CategoryPanel: View {
     }
 
     private func donut(_ stats: [CategoryStat], total: Decimal) -> some View {
-        ZStack {
+        let activeName = hovered ?? statAt(angle: selectedAngle, in: stats)?.name
+        let activeStat = stats.first { $0.name == activeName }
+        return ZStack {
             Chart(Array(stats.enumerated()), id: \.element.id) { rank, stat in
                 SectorMark(angle: .value("Amount", stat.amount.doubleValue),
                            innerRadius: .ratio(0.68), angularInset: 1.2)
                     .foregroundStyle(FlowPalette.color(kind: kind, rank: rank))
                     .cornerRadius(3)
-                    .opacity(hovered == nil || hovered == stat.name ? 1 : 0.35)
+                    .opacity(activeName == nil || activeName == stat.name ? 1 : 0.35)
             }
+            .chartAngleSelection(value: $selectedAngle)
             .chartLegend(.hidden)
             VStack(spacing: 3) {
-                Text(hovered.map(CategoryName.label) ?? kind.displayName)
+                Text(activeName.map(CategoryName.label) ?? kind.displayName)
                     .font(.system(size: 12, weight: .regular).monospacedDigit())
                     .foregroundStyle(DS.textSecondary)
                     .lineLimit(1)
-                Text(Fmt.money(stats.first { $0.name == hovered }?.amount ?? total, code))
+                Text(Fmt.money(activeStat?.amount ?? total, code))
                     .font(DS.money(17))
                     .foregroundStyle(DS.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                if let activeStat {
+                    Text(Fmt.percent(activeStat.share, decimals: 1, showSign: false))
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(DS.textTertiary)
+                }
             }
             .frame(width: 118)
         }
@@ -619,6 +660,7 @@ struct CategorySelection: Equatable, Identifiable {
 }
 
 struct RecordRow: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let transaction: Transaction
     var showsDate = false
 
@@ -631,10 +673,22 @@ struct RecordRow: View {
     private var title: String { CategoryName.label(categoryName) }
 
     private var subtitle: String {
-        let time = showsDate ? Fmt.dateTime.string(from: transaction.date)
-                             : transaction.date.formatted(date: .omitted, time: .shortened)
+        var parts: [String] = []
+        if !transaction.subcategory.isEmpty && !transaction.category.isEmpty {
+            let parent = CategoryName.label(transaction.category)
+            if parent != title { parts.append(parent) }
+        }
         let note = transaction.note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return note.isEmpty ? time : "\(time) · \(note)"
+        if !note.isEmpty { parts.append(note) }
+        let cal = Calendar.current
+        let hm = cal.dateComponents([.hour, .minute], from: transaction.date)
+        let isMidnight = (hm.hour ?? 0) == 0 && (hm.minute ?? 0) == 0
+        if showsDate {
+            parts.append(isMidnight ? Fmt.compactDate(transaction.date) : Fmt.localizedDateTime(transaction.date))
+        } else if !isMidnight || parts.isEmpty {
+            parts.append(transaction.date.formatted(date: .omitted, time: .shortened))
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var accountText: String {
@@ -648,11 +702,18 @@ struct RecordRow: View {
         switch transaction.kind {
         case .expense: return Fmt.money(-net, transaction.currencyCode)
         case .income: return Fmt.money(net, transaction.currencyCode, showSign: true)
-        default: return Fmt.money(net, transaction.currencyCode)
+        default:
+            let base = Fmt.money(net, transaction.currencyCode)
+            if let arrived = transaction.transferAmount, let target = transaction.transferAccount,
+               target.currencyCode != transaction.currencyCode {
+                return "\(base) → \(Fmt.money(arrived, target.currencyCode))"
+            }
+            return base
         }
     }
 
     var body: some View {
+        let _ = amountsHidden
         HStack(spacing: 12) {
             CategoryIcon(name: categoryName, kind: transaction.kind, size: 32)
             VStack(alignment: .leading, spacing: 2) {
@@ -663,7 +724,10 @@ struct RecordRow: View {
                         .lineLimit(1)
                     if transaction.claimStatus != .none {
                         TagChip(text: transaction.claimStatus.displayName,
-                                color: transaction.claimStatus == .pending ? DS.warning : DS.textSecondary)
+                                color: transaction.claimStatus == .pending ? DS.accentText : DS.textSecondary)
+                    }
+                    if transaction.refundAmount > 0 {
+                        TagChip(text: tr("Refund"), color: FlowPalette.income)
                     }
                     if transaction.excludeFromStats && transaction.canBeExcluded {
                         TagChip(text: tr("Not counted"), color: DS.textSecondary)
@@ -699,6 +763,7 @@ struct RecordList: View {
     var showsDate = false
     var limit = 200
     @Binding var editing: Transaction?
+    @State private var deleting: Transaction?
 
     var body: some View {
         if transactions.isEmpty {
@@ -707,35 +772,45 @@ struct RecordList: View {
                 .foregroundStyle(DS.textTertiary)
                 .frame(maxWidth: .infinity, minHeight: 70)
         } else {
+            let shown = Array(transactions.prefix(limit))
             LazyVStack(spacing: 0) {
-                ForEach(transactions.prefix(limit)) { transaction in
-                    RecordRow(transaction: transaction, showsDate: showsDate)
-                        .onOpenGesture { editing = transaction }
-                        .contextMenu {
-                            Button(tr("Details…")) { editing = transaction }
-                            if transaction.claimStatus == .pending {
-                                Button(tr("Mark as claimed")) {
-                                    transaction.claimAmount = transaction.amount - transaction.refundAmount
-                                    transaction.claimStatus = .claimed
-                                    transaction.updatedAt = Date()
-                                    try? context.save()
-                                }
-                            } else if transaction.kind == .expense && transaction.claimStatus == .none {
-                                Button(tr("Mark as reimbursable")) {
-                                    transaction.claimStatus = .pending
-                                    transaction.updatedAt = Date()
-                                    try? context.save()
-                                }
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, transaction in
+                    Button {
+                        Haptics.light()
+                        editing = transaction
+                    } label: {
+                        RecordRow(transaction: transaction, showsDate: showsDate)
+                    }
+                    .buttonStyle(RowPressButtonStyle())
+                    .contextMenu {
+                        Button(tr("Details…")) { editing = transaction }
+                        if transaction.claimStatus == .pending {
+                            Button(tr("Mark as claimed")) {
+                                Haptics.success()
+                                transaction.claimAmount = transaction.amount - transaction.refundAmount
+                                transaction.claimStatus = .claimed
+                                transaction.updatedAt = Date()
+                                try? context.save()
                             }
-                            if transaction.canBeExcluded {
-                                Button(transaction.excludeActionTitle) { transaction.toggleExcluded(in: context) }
-                            }
-                            Button(tr("Delete"), role: .destructive) {
-                                context.delete(transaction)
+                        } else if transaction.kind == .expense && transaction.claimStatus == .none {
+                            Button(tr("Mark as reimbursable")) {
+                                Haptics.selection()
+                                transaction.claimStatus = .pending
+                                transaction.updatedAt = Date()
                                 try? context.save()
                             }
                         }
-                    Divider().overlay(DS.border.opacity(0.5))
+                        if transaction.canBeExcluded {
+                            Button(transaction.excludeActionTitle) {
+                                Haptics.selection()
+                                transaction.toggleExcluded(in: context)
+                            }
+                        }
+                        Button(tr("Delete"), role: .destructive) { deleting = transaction }
+                    }
+                    if index < shown.count - 1 {
+                        Divider().overlay(DS.border.opacity(0.5))
+                    }
                 }
                 if transactions.count > limit {
                     Text(trf("Showing the first %d of %d", limit, transactions.count))
@@ -744,11 +819,26 @@ struct RecordList: View {
                         .padding(.top, 8)
                 }
             }
+            .confirmationDialog(deleting.map { trf("Delete %@?", Fmt.money($0.amount, $0.currencyCode)) } ?? tr("Delete this record?"),
+                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible) {
+                Button(tr("Delete"), role: .destructive) {
+                    if let record = deleting {
+                        Haptics.medium()
+                        context.delete(record)
+                        try? context.save()
+                    }
+                    deleting = nil
+                }
+                Button(tr("Cancel"), role: .cancel) { deleting = nil }
+            }
         }
     }
 }
 
 struct CategoryDetailSheet: View {
+    enum SortMode: String, CaseIterable { case date, amount }
+
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Transaction.date, order: .reverse) private var transactions: [Transaction]
     @Query private var rates: [CurrencyRate]
@@ -758,11 +848,23 @@ struct CategoryDetailSheet: View {
     let code: String
 
     @State private var editing: Transaction?
+    @State private var selectedBar: Date?
+    @State private var filterSub: String?
+    @State private var sortMode: SortMode = .date
 
     var body: some View {
         let converter = CurrencyConverter(rates: rates, base: code)
         let matching = transactions.filter { selection.matches($0) && !$0.excludeFromStats }
-        let inPeriod = matching.filter { period.contains($0.date) }
+        let inPeriodRaw = matching.filter { period.contains($0.date) }
+        let filtered = filterSub.map { sub in
+            inPeriodRaw.filter { ($0.subcategory.isEmpty ? $0.category : $0.subcategory) == sub }
+        } ?? inPeriodRaw
+        let inPeriod: [Transaction] = sortMode == .amount
+            ? filtered.sorted {
+                converter.toBase($0.netAmount, $0.currencyCode)
+                    > converter.toBase($1.netAmount, $1.currencyCode)
+            }
+            : filtered
         let entries = matching.map { $0.cashEntry(using: converter) }
         let total = entries.filter { period.contains($0.date) }.reduce(Decimal(0)) { $0 + $1.base }
         let step = period.historyStep
@@ -770,84 +872,168 @@ struct CategoryDetailSheet: View {
             let slice = step.shifted(by: -offset)
             return (slice.start, entries.filter { slice.contains($0.date) }.reduce(Decimal(0)) { $0 + $1.base })
         }
+        let barUnit: Calendar.Component = step.unit == .week ? .weekOfYear : (step.unit == .month ? .month : .year)
+        let focusedBar = selectedBar.flatMap { picked in
+            history.first { Calendar.current.isDate($0.0, equalTo: picked, toGranularity: barUnit) }
+        }
         let subcategories: [CategoryStat] = selection.level == .first
             ? CashflowAnalytics.categories(entries, kind: selection.kind, level: .second, in: period)
                 .filter { $0.name != selection.name }
             : []
 
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(spacing: 0) {
             HStack(spacing: 12) {
-                CategoryIcon(name: selection.name, kind: selection.kind, size: 42)
+                CategoryIcon(name: selection.name, kind: selection.kind, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(CategoryName.label(selection.name))
-                        .font(DS.title(20))
+                        .font(.system(size: 18, weight: .medium).monospacedDigit())
                         .foregroundStyle(DS.textPrimary)
-                    Text("\(Fmt.money(total, code)) · \(trf("%d records", inPeriod.count))")
+                        .lineLimit(1)
+                    Text("\(Fmt.money(total, code)) · \(trf("%d records", inPeriodRaw.count))")
                         .font(.system(size: 13).monospacedDigit())
                         .foregroundStyle(DS.textSecondary)
                 }
                 Spacer()
-                Button(tr("Done")) { dismiss() }
-                    .buttonStyle(GhostButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-            }
-            Chart(history, id: \.0) { start, amount in
-                BarMark(x: .value("Date", start, unit: step.unit == .week ? .weekOfYear
-                                                      : (step.unit == .month ? .month : .year)),
-                        y: .value("Amount", amount.doubleValue))
-                    .foregroundStyle(selection.kind == .income ? FlowPalette.income : FlowPalette.expense)
-                    .cornerRadius(3)
-                    .opacity(start == step.start ? 1 : 0.55)
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine().foregroundStyle(DS.border.opacity(0.6))
-                    AxisValueLabel {
-                        if let amount = value.as(Double.self) {
-                            Text(Fmt.moneyCompact(Decimal(amount), code)).font(.system(size: 10.5).monospacedDigit())
-                                .foregroundStyle(DS.textTertiary)
-                        }
-                    }
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(DS.textPrimary)
+                        .frame(width: 34, height: 34)
+                        .background(DS.tile)
+                        .clipShape(Circle())
                 }
+                .buttonStyle(PressOpacityButtonStyle())
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel(tr("Close"))
             }
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 6)) { _ in
-                    AxisValueLabel(format: step.unit == .year ? .dateTime.year()
-                                   : (step.unit == .week ? .dateTime.month(.defaultDigits).day()
-                                      : .dateTime.month(.abbreviated)))
-                        .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(DS.textTertiary)
-                }
-            }
-            .frame(height: 140)
-            if !subcategories.isEmpty {
-                VStack(spacing: 6) {
-                    ForEach(subcategories) { stat in
-                        HStack(spacing: 10) {
-                            CategoryIcon(name: stat.name, kind: selection.kind, size: 26)
-                            Text(CategoryName.label(stat.name))
-                                .font(.system(size: 13.5, weight: .regular).monospacedDigit())
-                                .foregroundStyle(DS.textPrimary)
-                                .lineLimit(1)
-                            Text(Fmt.percent(stat.share, decimals: 1, showSign: false))
-                                .font(.system(size: 12).monospacedDigit())
-                                .foregroundStyle(DS.textSecondary)
-                            Spacer()
-                            Text(Fmt.money(stat.amount, code))
-                                .font(DS.money(13.5))
-                                .foregroundStyle(DS.textPrimary)
-                        }
-                    }
-                }
-                .padding(12)
-                .background(DS.tile)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+
             ScrollView {
-                RecordList(transactions: inPeriod, showsDate: true, editing: $editing)
+                VStack(alignment: .leading, spacing: 14) {
+                    if let focusedBar {
+                        let barLabel: String = {
+                            let locale = L10n.current.locale
+                            switch step.unit {
+                            case .year: return focusedBar.0.formatted(.dateTime.year().locale(locale))
+                            case .week: return focusedBar.0.formatted(.dateTime.month(.abbreviated).day().locale(locale))
+                            default: return focusedBar.0.formatted(.dateTime.year().month(.abbreviated).locale(locale))
+                            }
+                        }()
+                        HStack {
+                            Spacer()
+                            Text("\(barLabel)  \(Fmt.money(focusedBar.1, code))")
+                                .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(DS.textPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(DS.tile)
+                                .clipShape(Capsule())
+                            Spacer()
+                        }
+                    }
+                    Chart(history, id: \.0) { start, amount in
+                        let isFocused = focusedBar?.0 == start || (focusedBar == nil && start == step.start)
+                        BarMark(x: .value("Date", start, unit: barUnit),
+                                y: .value("Amount", amount.doubleValue))
+                            .foregroundStyle(selection.kind == .income ? FlowPalette.income : FlowPalette.expense)
+                            .cornerRadius(3)
+                            .opacity(isFocused ? 1 : 0.48)
+                    }
+                    .chartXSelection(value: $selectedBar)
+                    .chartYAxis {
+                        AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                            AxisGridLine().foregroundStyle(DS.border.opacity(0.6))
+                            AxisValueLabel {
+                                if let amount = value.as(Double.self) {
+                                    Text(Fmt.moneyCompact(Decimal(amount), code)).font(.system(size: 10.5).monospacedDigit())
+                                        .foregroundStyle(DS.textTertiary)
+                                }
+                            }
+                        }
+                    }
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 6)) { _ in
+                            AxisValueLabel(format: step.unit == .year ? .dateTime.year()
+                                           : (step.unit == .week ? .dateTime.month(.defaultDigits).day()
+                                              : .dateTime.month(.abbreviated)))
+                                .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(DS.textTertiary)
+                        }
+                    }
+                    .frame(height: 140)
+                    .padding(14)
+                    .background(DS.panel)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+
+                    if !subcategories.isEmpty {
+                        VStack(spacing: 4) {
+                            ForEach(subcategories) { stat in
+                                let active = filterSub == stat.name
+                                Button {
+                                    Haptics.selection()
+                                    withAnimation(.snappy(duration: 0.18)) {
+                                        filterSub = active ? nil : stat.name
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        CategoryIcon(name: stat.name, kind: selection.kind, size: 26)
+                                        Text(CategoryName.label(stat.name))
+                                            .font(.system(size: 13.5, weight: active ? .medium : .regular).monospacedDigit())
+                                            .foregroundStyle(active ? DS.accentText : DS.textPrimary)
+                                            .lineLimit(1)
+                                        Text(Fmt.percent(stat.share, decimals: 1, showSign: false))
+                                            .font(.system(size: 12).monospacedDigit())
+                                            .foregroundStyle(DS.textSecondary)
+                                        Spacer()
+                                        Text(Fmt.money(stat.amount, code))
+                                            .font(DS.money(13.5))
+                                            .foregroundStyle(DS.textPrimary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(active ? DS.accentDark.opacity(0.6) : Color.clear)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
+                            }
+                        }
+                        .padding(10)
+                        .background(DS.panel)
+                        .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                    }
+
+                    HStack {
+                        Text(filterSub.map { "\(CategoryName.label($0)) · \(inPeriod.count)" } ?? trf("%d records", inPeriod.count))
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .foregroundStyle(DS.textSecondary)
+                        Spacer()
+                        PhoneChip(text: sortMode == .date ? tr("By date") : tr("By amount"),
+                                  symbol: "arrow.up.arrow.down", active: sortMode == .amount) {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                sortMode = sortMode == .date ? .amount : .date
+                            }
+                        }
+                    }
+
+                    VStack(spacing: 0) {
+                        RecordList(transactions: inPeriod, showsDate: true, editing: $editing)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(DS.panel)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 28)
             }
-            .frame(minHeight: 200)
+            .scrollIndicators(.hidden)
         }
-        .editorSheet(width: 560)
+        .background(DS.page)
+        #if os(macOS)
+        .frame(width: 560, height: 640)
+        #endif
         .sheet(item: $editing) { RecordDetailView(transaction: $0) }
     }
 }

@@ -39,4 +39,33 @@ final class EntryInputTests: XCTestCase {
         XCTAssertEqual(input.expression, "35.5+2")
         XCTAssertEqual(input.amount, Decimal(string: "37.5"))
     }
+
+    func testLiveDisplayAndPrivacyBypass() {
+        let savedHidden = Fmt.amountsHidden
+        defer { Fmt.amountsHidden = savedHidden }
+        Fmt.amountsHidden = true
+
+        let input = EntryInput()
+        XCTAssertEqual(input.formattedDisplay(currency: "CNY"), "¥0.00")
+        input.press("1"); input.press("2")
+        XCTAssertEqual(input.formattedDisplay(currency: "CNY"), "¥12")
+        input.press(".")
+        XCTAssertEqual(input.formattedDisplay(currency: "CNY"), "¥12.")
+        input.press("0")
+        XCTAssertEqual(input.formattedDisplay(currency: "CNY"), "¥12.0")
+        input.press("5")
+        XCTAssertEqual(input.formattedDisplay(currency: "CNY"), "¥12.05")
+
+        input.expression = "10−20"
+        XCTAssertEqual(input.signedAmount, -10)
+        XCTAssertEqual(input.formattedDisplay(currency: "CNY"), "-¥10.00")
+        input.expression = "5÷0"
+        XCTAssertEqual(input.formattedDisplay(currency: "CNY"), "¥—")
+    }
+
+    func testIntegerDigitCap() {
+        var expr = ""
+        for _ in 0..<15 { EntryInput.press("9", on: &expr) }
+        XCTAssertEqual(expr.count, 10)
+    }
 }

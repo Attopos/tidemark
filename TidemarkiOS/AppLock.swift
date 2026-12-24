@@ -24,31 +24,30 @@ final class AppLock {
     private(set) var enabled = UserDefaults.standard.bool(forKey: "appLockEnabled")
     private(set) var locked = UserDefaults.standard.bool(forKey: "appLockEnabled")
     private(set) var message: String?
+    private(set) var authenticating = false
+    let biometryName: String
+    let biometryIcon: String
     var delay = Delay(rawValue: UserDefaults.standard.integer(forKey: "appLockDelay")) ?? .immediately {
         didSet { UserDefaults.standard.set(delay.rawValue, forKey: "appLockDelay") }
     }
     private var backgroundedAt: Date?
-    private var authenticating = false
 
-    var biometryName: String {
+    init() {
         let context = LAContext()
         _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
         switch context.biometryType {
-        case .faceID: return "Face ID"
-        case .touchID: return "Touch ID"
-        case .opticID: return "Optic ID"
-        default: return tr("Passcode")
-        }
-    }
-
-    var biometryIcon: String {
-        let context = LAContext()
-        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-        switch context.biometryType {
-        case .faceID: return "faceid"
-        case .touchID: return "touchid"
-        case .opticID: return "opticid"
-        default: return "lock.fill"
+        case .faceID:
+            biometryName = "Face ID"
+            biometryIcon = "faceid"
+        case .touchID:
+            biometryName = "Touch ID"
+            biometryIcon = "touchid"
+        case .opticID:
+            biometryName = "Optic ID"
+            biometryIcon = "opticid"
+        default:
+            biometryName = tr("Passcode")
+            biometryIcon = "lock.fill"
         }
     }
 
@@ -128,13 +127,14 @@ struct LockScreenView: View {
                 Task { await lock.unlock() }
             } label: {
                 Label(trf("Unlock with %@", lock.biometryName), systemImage: lock.biometryIcon)
-                    .font(.system(size: 17, weight: .regular).monospacedDigit())
+                    .font(.system(size: 17, weight: .medium).monospacedDigit())
                     .foregroundStyle(DS.heroInk)
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .background(DS.accent)
                     .clipShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressOpacityButtonStyle())
+            .disabled(lock.authenticating)
             .padding(.horizontal, DS.phoneMargin)
             .padding(.bottom, 24)
         }

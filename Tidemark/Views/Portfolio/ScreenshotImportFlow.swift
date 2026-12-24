@@ -25,11 +25,16 @@ struct ScreenshotImportFlow: View {
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13.5, weight: .regular).monospacedDigit())
-                        .foregroundStyle(DS.textSecondary)
+                        .font(.system(size: 14, weight: .medium).monospacedDigit())
+                        .foregroundStyle(DS.textPrimary)
+                        .frame(width: 36, height: 36)
+                        .background(DS.tile)
+                        .clipShape(Circle())
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressOpacityButtonStyle())
                 .keyboardShortcut(.cancelAction)
+                .accessibilityLabel(tr("Close"))
             }
             .padding(.horizontal, reviewMargin)
             .padding(.top, 14)
@@ -206,12 +211,16 @@ struct ScreenshotImportFlow: View {
                 Button(tr("Paste from clipboard")) { pasteFromClipboard() }
                     .buttonStyle(GhostButtonStyle())
                 #else
-                PhotosPicker(selection: $photoItems, maxSelectionCount: 10, matching: .images) {
-                    Text(tr("Choose screenshots…"))
+                if loadingPhotos {
+                    ProgressView().controlSize(.regular)
+                } else {
+                    PhotosPicker(selection: $photoItems, maxSelectionCount: 10, matching: .images) {
+                        Text(tr("Choose screenshots…"))
+                    }
+                    .buttonStyle(AccentButtonStyle())
+                    Button(tr("Files…")) { showFilePicker = true }
+                        .buttonStyle(GhostButtonStyle())
                 }
-                .buttonStyle(AccentButtonStyle())
-                Button(tr("Files…")) { showFilePicker = true }
-                    .buttonStyle(GhostButtonStyle())
                 #endif
             }
             Spacer()
@@ -296,7 +305,7 @@ private struct OCRReviewStage: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     DatePicker(tr("Valuation date"), selection: $session.valuationDate, displayedComponents: .date)
-                        .frame(width: 210)
+                        .fixedSize()
                     Spacer()
                 }
                 .font(DS.caption)
@@ -358,6 +367,7 @@ private struct OCRReviewStage: View {
                     .padding(.horizontal, reviewMargin)
                     .padding(.vertical, 12)
                 }
+                .scrollDismissesKeyboard(.interactively)
 
                 Divider().overlay(DS.border)
                 HStack {
@@ -577,6 +587,7 @@ private struct DraftCard: View {
             }
             TextField("—", text: text)
                 .textFieldStyle(.plain)
+                .signedAmountKeyboard()
                 .font(DS.moneySmall)
                 .foregroundStyle(DS.textPrimary)
                 .padding(.horizontal, 7)

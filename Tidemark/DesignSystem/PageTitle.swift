@@ -76,10 +76,15 @@ struct RoundIconButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
             RoundIcon(symbol: symbol, size: size, active: active)
+                .frame(minWidth: max(size, 32), minHeight: max(size, 36))
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle())
     }
 }
 

@@ -24,7 +24,7 @@ struct PhoneAnalysisView: View {
     var body: some View { page.ledgerFeeds(feeds, app: app, section: .analysis) }
 
     @ViewBuilder private var page: some View {
-        @Bindable var app = app
+        let _ = app.amountsHidden
         let period = self.period
         let (snapshot, summary, buckets, trend, transfers) = feeds.derived([AnyHashable(period), AnyHashable(app.baseCurrency)]) {
             let snapshot = PerfLog.time("analysis.snapshot") {
@@ -40,39 +40,55 @@ struct PhoneAnalysisView: View {
         let code = snapshot.code
 
         ScrollView {
-                VStack(spacing: TS.cardSpacing) {
-                    PageTitle(title: tr("Analysis")) { EmptyView() }
-                    PhonePeriodSwitcher(selected: period.unit) { select($0, from: period) }
-                    navigator(period)
-                    PhoneOverviewCard(summary: summary, period: period, code: code) { title, kinds in
-                        records = PhoneRecordsSelection(title: title, kinds: kinds, period: period)
-                    }
-                    PhoneStatisticsCard(buckets: buckets, summary: summary, period: period, code: code)
-                    PhoneCategoriesCard(entries: snapshot.entries, period: period, code: code)
-                    PhoneNetTrendCard(points: trend, period: period, code: code)
-                    PhoneSummaryCard(buckets: buckets, summary: summary, period: period, code: code)
-                    if !transfers.isEmpty {
-                        PhoneCard(title: tr("Between accounts"), icon: "arrow.left.arrow.right") {
-                            LazyVGrid(columns: PhoneCard<EmptyView, EmptyView>.twoColumns, spacing: 10) {
-                                ForEach(transfers, id: \.label) { item in
-                                    StatTile(title: tr(item.label), value: item.amount, code: code)
-                                }
+            VStack(spacing: TS.cardSpacing) {
+                PageTitle(title: tr("Analysis")) { EmptyView() }
+                PhonePeriodSwitcher(selected: period.unit) { select($0, from: period) }
+                navigator(period)
+                PhoneOverviewCard(summary: summary, period: period, code: code) { title, kinds in
+                    records = PhoneRecordsSelection(title: title, kinds: kinds, period: period)
+                }
+                PhoneStatisticsCard(buckets: buckets, summary: summary, period: period, code: code) { bucket in
+                    openBucket(bucket, in: period)
+                }
+                PhoneCategoriesCard(entries: snapshot.entries, period: period, code: code)
+                PhoneNetTrendCard(points: trend, period: period, code: code)
+                PhoneSummaryCard(buckets: buckets, summary: summary, period: period, code: code) { bucket in
+                    openBucket(bucket, in: period)
+                }
+                if !transfers.isEmpty {
+                    PhoneCard(title: tr("Between accounts"), icon: "arrow.left.arrow.right") {
+                        LazyVGrid(columns: PhoneCard<EmptyView, EmptyView>.twoColumns, spacing: 10) {
+                            ForEach(transfers, id: \.label) { item in
+                                StatTile(title: tr(item.label), value: item.amount, code: code)
                             }
                         }
                     }
                 }
-                .padding(.horizontal, DS.phoneMargin)
-                .padding(.top, PageTitle<EmptyView>.pageTop)
-                .padding(.bottom, 28)
             }
-            .background(DS.page)
+            .padding(.horizontal, DS.phoneMargin)
+            .padding(.top, PageTitle<EmptyView>.pageTop)
+            .padding(.bottom, 28)
+        }
+        .background(DS.page)
         .sheet(isPresented: $editingRange) {
             PhoneRangeSheet(period: period) { app.cashPeriod = $0 }
         }
         .sheet(item: $records) { PhoneRecordsSheet(selection: $0) }
     }
 
+    private func openBucket(_ bucket: CashBucket, in period: CashPeriod) {
+        let cal = Calendar.current
+        let rawEnd = cal.date(byAdding: period.bucketComponent, value: 1, to: bucket.start) ?? bucket.start
+        let periodLast = cal.date(byAdding: .second, value: -1, to: period.end()) ?? period.start
+        let start = max(bucket.start, period.start)
+        let through = min(cal.date(byAdding: .second, value: -1, to: rawEnd) ?? start, periodLast)
+        let subPeriod = CashPeriod(from: start, through: max(start, through))
+        records = PhoneRecordsSelection(title: PhoneChartAxis.focus(bucket.start, period: period),
+                                        kinds: [.expense, .income], period: subPeriod, showsPeriodInTitle: false)
+    }
+
     private func select(_ unit: CashPeriod.Unit, from current: CashPeriod) {
+        Haptics.selection()
         switch unit {
         case .range:
             editingRange = true
@@ -85,42 +101,63 @@ struct PhoneAnalysisView: View {
     }
 
     private func navigator(_ period: CashPeriod) -> some View {
-        HStack {
-            arrow("arrow.left", enabled: period.isShiftable) { app.cashPeriod = period.shifted(by: -1) }
+        let isCurrent = period.contains(Date())
+        let canJump = period.unit == .range || (period.isShiftable && !isCurrent)
+        return HStack {
+            arrow("chevron.left", enabled: period.isShiftable) { app.cashPeriod = period.shifted(by: -1) }
             Spacer(minLength: 8)
             Button {
+                Haptics.light()
                 switch period.unit {
                 case .range: editingRange = true
                 case .all: break
                 case .week, .month, .year: app.cashPeriod = CashPeriod(unit: period.unit, containing: Date())
                 }
             } label: {
-                Text(period.title)
-                    .font(.system(size: 16, weight: .regular).monospacedDigit())
-                    .foregroundStyle(DS.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                HStack(spacing: 5) {
+                    Text(period.title)
+                        .font(.system(size: 16, weight: .medium).monospacedDigit())
+                        .foregroundStyle(canJump ? DS.accentText : DS.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if period.unit == .range {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(DS.accentText)
+                    } else if period.isShiftable && !isCurrent {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(DS.accentText)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressOpacityButtonStyle())
             Spacer(minLength: 8)
-            arrow("arrow.right", enabled: period.isShiftable) { app.cashPeriod = period.shifted(by: 1) }
+            arrow("chevron.right", enabled: period.isShiftable) { app.cashPeriod = period.shifted(by: 1) }
         }
         .padding(.horizontal, 2)
     }
 
     private func arrow(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium).monospacedDigit())
-                .foregroundStyle(DS.ink)
-                .frame(width: 30, height: 30)
-                .background(DS.accent)
+                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .foregroundStyle(DS.textPrimary)
+                .frame(width: 32, height: 32)
+                .background(DS.tile)
                 .clipShape(Circle())
-                .contentShape(Circle())
+                .frame(width: 38, height: 38)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle())
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.25)
+        .opacity(enabled ? 1 : 0.28)
     }
 }
 
@@ -136,10 +173,11 @@ struct PhonePeriodSwitcher: View {
                 Button { select(unit) } label: {
                     Text(unit.title)
                         .font(.system(size: 14, weight: on ? .semibold : .medium).monospacedDigit())
-                        .foregroundStyle(DS.textPrimary)
+                        .foregroundStyle(on ? DS.textPrimary : DS.textSecondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 32)
+                        .frame(height: 34)
                         .background {
                             if on { Capsule().fill(DS.selection).matchedGeometryEffect(id: "pill", in: pill) }
                         }
@@ -157,17 +195,25 @@ struct PhonePeriodSwitcher: View {
 
 struct PhoneFocusChip: View {
     let text: String
+    var tappable = false
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 13, weight: .regular).monospacedDigit())
-            .foregroundStyle(DS.textPrimary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5.5)
-            .background(DS.tile)
-            .clipShape(Capsule())
+        HStack(spacing: 4) {
+            Text(text)
+                .font(.system(size: 13, weight: .regular).monospacedDigit())
+                .foregroundStyle(DS.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if tappable {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(DS.textTertiary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5.5)
+        .background(DS.tile)
+        .clipShape(Capsule())
     }
 }
 
@@ -211,15 +257,18 @@ struct PhoneOverviewCard: View {
         PhoneCard(title: tr("Expense & income"), icon: "square.grid.2x2.fill") {
             AmountsEye()
             Spacer(minLength: 8)
-            Button { withAnimation(.snappy) { showsMore.toggle() } } label: {
+            Button {
+                Haptics.light()
+                withAnimation(.snappy) { showsMore.toggle() }
+            } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .regular).monospacedDigit())
                     .foregroundStyle(DS.textSecondary)
                     .rotationEffect(.degrees(showsMore ? 90 : 0))
-                    .frame(width: 27, height: 27)
+                    .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressOpacityButtonStyle())
         } content: {
             LazyVGrid(columns: PhoneCard<EmptyView, EmptyView>.twoColumns, spacing: 7.5) {
                 tile(tr("Expense"), summary.expense) { open(tr("Expense"), [.expense]) }
@@ -243,7 +292,10 @@ struct PhoneOverviewCard: View {
 
     private func tile(_ title: String, _ value: Decimal, color: Color = DS.textPrimary, signed: Bool = false,
                       action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
             VStack(alignment: .leading, spacing: 4.5) {
                 HStack(spacing: 3) {
                     Text(title).lineLimit(1).minimumScaleFactor(0.8)
@@ -264,7 +316,7 @@ struct PhoneOverviewCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
     }
 }
 
@@ -273,9 +325,11 @@ struct PhoneStatisticsCard: View {
     let summary: CashSummary
     let period: CashPeriod
     let code: String
+    var onOpenBucket: ((CashBucket) -> Void)? = nil
 
     @State private var mode: FlowMode = .expense
     @State private var selected: Date?
+    @State private var pinned: Date?
     @AppStorage("phoneStatisticsAsLine") private var asLine = true
 
     private var unit: Calendar.Component { period.bucketComponent }
@@ -313,8 +367,8 @@ struct PhoneStatisticsCard: View {
     }
 
     private var focus: CashBucket? {
-        if let selected {
-            return buckets.first { Calendar.current.isDate($0.start, equalTo: selected, toGranularity: unit) }
+        if let target = selected ?? pinned {
+            return buckets.first { Calendar.current.isDate($0.start, equalTo: target, toGranularity: unit) }
         }
         let peak = buckets.filter { $0.start <= Date() }.max { abs(value($0)) < abs(value($1)) }
         return peak.flatMap { value($0) == 0 ? nil : $0 }
@@ -330,27 +384,39 @@ struct PhoneStatisticsCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer(minLength: 6)
-            Button { asLine.toggle() } label: {
+            Button {
+                Haptics.light()
+                asLine.toggle()
+            } label: {
                 Image(systemName: asLine ? "chart.bar.xaxis" : "chart.xyaxis.line")
                     .font(.system(size: 13, weight: .regular).monospacedDigit())
                     .foregroundStyle(DS.textSecondary)
-                    .frame(width: 35.5, height: 27)
+                    .frame(width: 36, height: 30)
                     .background(DS.tile)
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressOpacityButtonStyle())
         } content: {
             VStack(spacing: 9) {
-                PhoneFocusChip(text: focus.map {
-                    "\(PhoneChartAxis.focus($0.start, period: period))  \(Fmt.money(value($0), code))"
-                } ?? "\(tr("Average")) \(Fmt.money(average, code))")
+                if let focus {
+                    Button {
+                        Haptics.light()
+                        onOpenBucket?(focus)
+                    } label: {
+                        PhoneFocusChip(text: "\(PhoneChartAxis.focus(focus.start, period: period))  \(Fmt.money(value(focus), code))",
+                                       tappable: onOpenBucket != nil)
+                    }
+                    .buttonStyle(PressOpacityButtonStyle())
+                } else {
+                    PhoneFocusChip(text: "\(tr("Average")) \(Fmt.money(average, code))")
+                }
                 Chart {
                     ForEach(buckets) { bucket in
                         if asLine {
                             if bucket.start <= Date() {
                                 AreaMark(x: .value("Date", bucket.start, unit: unit),
                                          y: .value("Amount", value(bucket).doubleValue))
-                                    .foregroundStyle(LinearGradient(colors: [lineColor.opacity(0.35), lineColor.opacity(0.02)],
+                                    .foregroundStyle(LinearGradient(colors: [lineColor.opacity(0.32), lineColor.opacity(0.02)],
                                                                     startPoint: .top, endPoint: .bottom))
                                     .interpolationMethod(.monotone)
                                 LineMark(x: .value("Date", bucket.start, unit: unit),
@@ -359,19 +425,24 @@ struct PhoneStatisticsCard: View {
                                     .foregroundStyle(lineColor)
                                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                                     .interpolationMethod(.monotone)
-                            } else {
-                                LineMark(x: .value("Date", bucket.start, unit: unit), y: .value("Amount", 0),
-                                         series: .value("Part", "ahead"))
-                                    .foregroundStyle(lineColor)
-                                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                             }
                         } else {
                             BarMark(x: .value("Date", bucket.start, unit: unit),
                                     y: .value("Amount", value(bucket).doubleValue))
                                 .foregroundStyle(color(value(bucket)))
                                 .cornerRadius(3)
-                                .opacity(focus == nil || focus?.start == bucket.start ? 1 : 0.5)
+                                .opacity(focus == nil || focus?.start == bucket.start ? 1 : 0.45)
                         }
+                    }
+                    if average != 0 {
+                        RuleMark(y: .value("Average", average.doubleValue))
+                            .foregroundStyle(DS.textTertiary.opacity(0.75))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    }
+                    if let focus, selected != nil || pinned != nil {
+                        RuleMark(x: .value("Focus", focus.start, unit: unit))
+                            .foregroundStyle(DS.border)
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     }
                     if asLine, let focus {
                         PointMark(x: .value("Date", focus.start, unit: unit),
@@ -382,6 +453,13 @@ struct PhoneStatisticsCard: View {
                     }
                 }
                 .chartXSelection(value: $selected)
+                .onChange(of: selected) { _, next in
+                    guard let next else { return }
+                    let changed = pinned.map { !Calendar.current.isDate($0, equalTo: next, toGranularity: unit) } ?? true
+                    pinned = next
+                    if changed { Haptics.selection() }
+                }
+                .onChange(of: period) { _, _ in pinned = nil }
                 .phoneChartAxes(starts: buckets.map(\.start), period: period, code: code)
                 .frame(height: 165)
                 CapsuleSwitch(options: FlowMode.allCases, selection: $mode) {
@@ -399,13 +477,12 @@ struct PhoneStatisticsCard: View {
 
 extension View {
     func phoneChartAxes(starts: [Date], period: CashPeriod, code: String) -> some View {
-        chartXAxis {
-            AxisMarks(values: starts) { _ in
+        let ticks = PhoneChartAxis.ticks(starts)
+        return chartXAxis {
+            AxisMarks(values: ticks) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
-                    .foregroundStyle(DS.border.opacity(0.7))
-            }
-            AxisMarks(values: PhoneChartAxis.ticks(starts)) { value in
-                AxisValueLabel(centered: false, collisionResolution: .disabled) {
+                    .foregroundStyle(DS.border.opacity(0.6))
+                AxisValueLabel {
                     if let date = value.as(Date.self) {
                         Text(PhoneChartAxis.label(date, period: period))
                             .font(.system(size: 11.5, weight: .regular).monospacedDigit())
@@ -415,9 +492,9 @@ extension View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) { value in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
-                    .foregroundStyle(DS.border.opacity(0.7))
+                    .foregroundStyle(DS.border.opacity(0.6))
                 AxisValueLabel {
                     if let amount = value.as(Double.self) {
                         Text(Fmt.moneyCompact(Decimal(amount), code))
@@ -431,6 +508,7 @@ extension View {
 }
 
 struct PhoneCategoriesCard: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let entries: [CashEntry]
     let period: CashPeriod
     let code: String
@@ -441,20 +519,26 @@ struct PhoneCategoriesCard: View {
     @State private var showsAll = false
     @State private var opened: Set<String> = []
     @State private var selection: CategorySelection?
+    @State private var activeSlice: String?
 
     private static let collapsedCount = 8
 
     var body: some View {
+        let _ = amountsHidden
         let stats = CashflowAnalytics.categories(entries, kind: kind, level: level, in: period)
         let total = stats.reduce(Decimal(0)) { $0 + $1.amount }
+        let highlighted = stats.first { $0.name == activeSlice }
         PhoneCard(title: kind == .income ? tr("Income categories") : tr("Expense categories"), icon: "chart.pie.fill") {
             Spacer(minLength: 6)
             if period.isShiftable {
-                PhoneChip(text: compares ? tr("Compared") : tr("No comparison")) { compares.toggle() }
+                PhoneChip(text: compares ? tr("Compared") : tr("No comparison"), symbol: nil, active: compares) {
+                    compares.toggle()
+                }
             }
             PhoneChip(text: level == .first ? tr("Level 1") : tr("Level 2")) {
                 level = level == .first ? .second : .first
                 opened = []
+                activeSlice = nil
             }
         } content: {
             VStack(spacing: 0) {
@@ -469,9 +553,25 @@ struct PhoneCategoriesCard: View {
                             .init(id: stat.name, label: stat.name, share: stat.share,
                                   color: FlowPalette.color(kind: kind, rank: rank))
                         },
-                        title: kind.displayName,
-                        value: Fmt.money(total, code)
-                    ) { kind = kind == .expense ? .income : .expense }
+                        activeID: activeSlice,
+                        title: highlighted.map { CategoryName.label($0.name) } ?? kind.displayName,
+                        value: Fmt.money(highlighted?.amount ?? total, code),
+                        subtitle: highlighted.map { Fmt.percent($0.share, decimals: 1, showSign: false) },
+                        onSelectSlice: { id in
+                            Haptics.selection()
+                            withAnimation(.snappy(duration: 0.2)) {
+                                activeSlice = activeSlice == id ? nil : id
+                            }
+                        },
+                        onCenterTap: {
+                            Haptics.light()
+                            if let highlighted {
+                                selection = CategorySelection(name: highlighted.name, level: level, kind: kind)
+                            } else {
+                                kind = kind == .expense ? .income : .expense
+                            }
+                        }
+                    )
                     .frame(height: 205)
                 }
                 CapsuleSwitch(options: [TransactionKind.expense, .income], selection: $kind) {
@@ -486,20 +586,24 @@ struct PhoneCategoriesCard: View {
                     }
                 }
                 if stats.count > Self.collapsedCount {
-                    Button { withAnimation(.snappy) { showsAll.toggle() } } label: {
+                    Button {
+                        Haptics.light()
+                        withAnimation(.snappy) { showsAll.toggle() }
+                    } label: {
                         Text(showsAll ? tr("Fold") : trf("Show all %d", stats.count))
                             .font(.system(size: 14, weight: .regular).monospacedDigit())
                             .foregroundStyle(DS.textSecondary)
-                            .frame(maxWidth: .infinity, minHeight: 37)
+                            .frame(maxWidth: .infinity, minHeight: 40)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressOpacityButtonStyle())
                     .padding(.top, 3)
                 }
             }
         }
         .sheet(item: $selection) { CategoryDetailSheet(selection: $0, period: period, code: code) }
-        .onChange(of: kind) { _, _ in opened = [] }
+        .onChange(of: kind) { _, _ in opened = []; activeSlice = nil }
+        .onChange(of: period) { _, _ in activeSlice = nil }
     }
 
     private func subcategories(of name: String) -> [CategoryStat] {
@@ -512,66 +616,84 @@ struct PhoneCategoriesCard: View {
         let color = FlowPalette.color(kind: kind, rank: rank)
         let subs = level == .first ? subcategories(of: stat.name) : []
         let isOpen = opened.contains(stat.name)
+        let isHighlighted = activeSlice == stat.name
         let change = compares && stat.change != 0
             ? "\(stat.change > 0 ? "▲" : "▼")\(Fmt.money(abs(stat.change), code)) · " : ""
         return VStack(spacing: 0) {
             HStack(spacing: 9) {
-                CategoryIcon(name: stat.name, kind: kind, size: 38.5)
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4.5) {
-                        Text(CategoryName.label(stat.name))
-                            .font(.system(size: 14, weight: .medium).monospacedDigit())
-                            .foregroundStyle(DS.textPrimary)
-                            .lineLimit(1)
-                        Text(Fmt.percent(stat.share, decimals: 2, showSign: false))
-                            .font(.system(size: 13).monospacedDigit())
-                            .foregroundStyle(DS.textSecondary)
-                            .fixedSize()
-                    }
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(DS.tile)
-                            Capsule().fill(color).frame(width: max(5, geometry.size.width * stat.share))
+                Button {
+                    Haptics.light()
+                    selection = CategorySelection(name: stat.name, level: level, kind: kind)
+                } label: {
+                    HStack(spacing: 9) {
+                        CategoryIcon(name: stat.name, kind: kind, size: 38.5)
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack(alignment: .firstTextBaseline, spacing: 4.5) {
+                                Text(CategoryName.label(stat.name))
+                                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(isHighlighted ? DS.accentText : DS.textPrimary)
+                                    .lineLimit(1)
+                                Text(Fmt.percent(stat.share, decimals: 1, showSign: false))
+                                    .font(.system(size: 12.5).monospacedDigit())
+                                    .foregroundStyle(DS.textSecondary)
+                                    .fixedSize()
+                            }
+                            GeometryReader { geometry in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(DS.tile)
+                                    Capsule().fill(color).frame(width: max(5, geometry.size.width * stat.share))
+                                }
+                            }
+                            .frame(height: 5)
+                        }
+                        VStack(alignment: .trailing, spacing: 4.5) {
+                            Text(Fmt.money(stat.amount, code))
+                                .font(DS.money(14.5))
+                                .foregroundStyle(DS.textPrimary)
+                                .lineLimit(1)
+                                .fixedSize()
+                            Text("\(change)\(stat.count)")
+                                .font(.system(size: 11.5).monospacedDigit())
+                                .foregroundStyle(DS.textTertiary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        if subs.isEmpty {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .regular).monospacedDigit())
+                                .foregroundStyle(DS.textTertiary)
+                                .frame(width: 20)
                         }
                     }
-                    .frame(height: 5)
+                    .padding(.vertical, 9.5)
+                    .contentShape(Rectangle())
                 }
-                VStack(alignment: .trailing, spacing: 4.5) {
-                    Text(Fmt.money(stat.amount, code))
-                        .font(DS.money(14.5))
-                        .foregroundStyle(DS.textPrimary)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Text("\(change)\(stat.count)")
-                        .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(DS.textTertiary)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                Button {
-                    if subs.isEmpty {
-                        selection = CategorySelection(name: stat.name, level: level, kind: kind)
-                    } else {
+                .buttonStyle(RowPressButtonStyle())
+
+                if !subs.isEmpty {
+                    Button {
+                        Haptics.light()
                         withAnimation(.snappy) {
                             if isOpen { opened.remove(stat.name) } else { opened.insert(stat.name) }
                         }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundStyle(isOpen ? DS.accentText : DS.textSecondary)
+                            .rotationEffect(.degrees(isOpen ? 0 : -90))
+                            .frame(width: 34, height: 44)
+                            .background(DS.tile.opacity(isOpen ? 1 : 0.5))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 13, weight: .regular).monospacedDigit())
-                        .foregroundStyle(DS.textTertiary)
-                        .frame(width: 20, height: 37)
-                        .contentShape(Rectangle())
+                    .buttonStyle(PressOpacityButtonStyle())
                 }
-                .buttonStyle(.plain)
             }
-            .padding(.vertical, 9.5)
-            .contentShape(Rectangle())
-            .onTapGesture { selection = CategorySelection(name: stat.name, level: level, kind: kind) }
             if isOpen {
                 VStack(spacing: 4.5) {
                     ForEach(subs) { sub in
                         Button {
+                            Haptics.light()
                             selection = CategorySelection(name: sub.name, level: .second, kind: kind)
                         } label: {
                             HStack(spacing: 7.5) {
@@ -581,23 +703,24 @@ struct PhoneCategoriesCard: View {
                                     .foregroundStyle(DS.textPrimary)
                                     .lineLimit(1)
                                 Spacer(minLength: 6)
-                                Text("\(Fmt.money(sub.amount, code)) [\(sub.count)/\(Fmt.percent(sub.share, decimals: 2, showSign: false))]")
+                                Text("\(Fmt.money(sub.amount, code)) · \(sub.count) · \(Fmt.percent(sub.share, decimals: 1, showSign: false))")
                                     .font(.system(size: 12.5, weight: .regular).monospacedDigit())
                                     .foregroundStyle(DS.textSecondary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
                             }
                             .padding(.horizontal, 9.5)
-                            .padding(.vertical, 7)
+                            .padding(.vertical, 8)
                             .background(DS.tile)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
                     }
                 }
                 .padding(.leading, 22)
                 .padding(.bottom, 9.5)
+                .transition(.opacity)
             }
         }
     }
@@ -624,8 +747,11 @@ struct PhoneCalloutDonut: View {
     }
 
     let slices: [Slice]
+    var activeID: String? = nil
     let title: String
     let value: String
+    var subtitle: String? = nil
+    let onSelectSlice: (String) -> Void
     let onCenterTap: () -> Void
 
     private static let maxCallouts = 9
@@ -642,10 +768,16 @@ struct PhoneCalloutDonut: View {
             let labelWidth = max(34, size.width / 2 - outer - 34)
             ZStack {
                 ForEach(arcs, id: \.id) { arc in
-                    DonutSlice(start: arc.start, end: arc.end, inner: inner, outer: outer)
+                    let isSelected = activeID == arc.id
+                    let dimmed = activeID != nil && !isSelected
+                    DonutSlice(start: arc.start, end: arc.end, inner: inner, outer: isSelected ? outer + 4 : outer)
                         .fill(arc.color)
+                        .opacity(dimmed ? 0.35 : 1)
+                        .contentShape(DonutSlice(start: arc.start, end: arc.end, inner: inner, outer: outer + 6))
+                        .onTapGesture { onSelectSlice(arc.id) }
                 }
                 ForEach(callouts) { callout in
+                    let dimmed = activeID != nil && activeID != callout.id
                     let elbow = CGPoint(x: center.x + callout.elbowRadius * cos(callout.angle), y: callout.y)
                     let textX = center.x + (callout.right ? 1 : -1) * (outer + 24)
                     Path { path in
@@ -654,35 +786,46 @@ struct PhoneCalloutDonut: View {
                         path.addLine(to: CGPoint(x: textX, y: callout.y))
                     }
                     .stroke(callout.color, lineWidth: 1)
+                    .opacity(dimmed ? 0.3 : 1)
                     VStack(alignment: callout.right ? .leading : .trailing, spacing: 0) {
                         Text(callout.percent).monospacedDigit()
                         Text(callout.label)
                     }
-                    .font(.system(size: 10, weight: .regular).monospacedDigit())
-                    .foregroundStyle(DS.textPrimary)
+                    .font(.system(size: 10, weight: activeID == callout.id ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(activeID == callout.id ? DS.accentText : DS.textPrimary)
+                    .opacity(dimmed ? 0.4 : 1)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(width: labelWidth, alignment: callout.right ? .leading : .trailing)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onSelectSlice(callout.id) }
                     .position(x: textX + (callout.right ? 1 : -1) * (labelWidth / 2 + 3), y: callout.y)
                 }
                 Button(action: onCenterTap) {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 2) {
                         HStack(spacing: 2) {
                             Text(title)
-                            Image(systemName: "arrow.left.arrow.right").font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                                .lineLimit(1)
+                            Image(systemName: activeID == nil ? "arrow.left.arrow.right" : "chevron.right")
+                                .font(.system(size: 9.5, weight: .medium).monospacedDigit())
                         }
-                        .font(.system(size: 12.5, weight: .regular).monospacedDigit())
+                        .font(.system(size: 12, weight: .regular).monospacedDigit())
                         .foregroundStyle(DS.textSecondary)
                         Text(value)
                             .font(DS.money(16))
                             .foregroundStyle(DS.textPrimary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.system(size: 10.5).monospacedDigit())
+                                .foregroundStyle(DS.accentText)
+                        }
                     }
-                    .frame(width: inner * 1.7)
+                    .frame(width: inner * 1.75)
                     .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressOpacityButtonStyle())
                 .position(center)
             }
         }
@@ -707,7 +850,7 @@ struct PhoneCalloutDonut: View {
             let parts = CategoryName.split(slice.label)
             all.append(Callout(
                 id: slice.id,
-                percent: Fmt.percent(slice.share, decimals: 2, showSign: false),
+                percent: Fmt.percent(slice.share, decimals: 1, showSign: false),
                 label: parts.label,
                 color: slice.color,
                 anchor: CGPoint(x: center.x + (outer + 3) * cos(mid), y: center.y + (outer + 3) * sin(mid)),
@@ -760,6 +903,7 @@ private struct DonutSlice: Shape {
 struct PhoneNetTrendCard: View {
     enum Series: String, CaseIterable { case net, assets, debts }
 
+    @Environment(\.amountsHidden) private var amountsHidden
     let points: [NetAssetPoint]
     let period: CashPeriod
     let code: String
@@ -782,55 +926,68 @@ struct PhoneNetTrendCard: View {
     }
 
     var body: some View {
+        let _ = amountsHidden
         let starts = period.bucketStarts()
         let ahead: [Date] = points.last.map { last in starts.filter { $0 > last.date } } ?? []
+        let delta: Decimal? = points.count >= 2 ? value(points.last!) - value(points.first!) : nil
         PhoneCard(title: tr("Net assets trend"), icon: "chart.line.uptrend.xyaxis") {
-            Spacer(minLength: 0)
-        } content: {
-            VStack(spacing: 9) {
-                if let focus {
-                    PhoneFocusChip(text: "\(PhoneChartAxis.focus(focus.date, period: period))  \(Fmt.money(value(focus), code))")
-                }
-                Chart {
-                    ForEach(points) { point in
-                        AreaMark(x: .value("Date", point.date), y: .value("Value", value(point).doubleValue))
-                            .foregroundStyle(LinearGradient(colors: [color.opacity(0.35), color.opacity(0.06)],
-                                                            startPoint: .top, endPoint: .bottom))
-                            .interpolationMethod(.monotone)
-                        LineMark(x: .value("Date", point.date), y: .value("Value", value(point).doubleValue))
-                            .foregroundStyle(color)
-                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .interpolationMethod(.monotone)
-                    }
-                    if let last = points.last, let end = ahead.last {
-                        RectangleMark(xStart: .value("Date", last.date), xEnd: .value("Date", end),
-                                      yStart: .value("Base", 0), yEnd: .value("Value", value(last).doubleValue))
-                            .foregroundStyle(color.opacity(0.12))
-                        RuleMark(xStart: .value("Date", last.date), xEnd: .value("Date", end),
-                                 y: .value("Value", value(last).doubleValue))
-                            .foregroundStyle(color)
-                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                    }
-                    if let focus {
-                        PointMark(x: .value("Date", focus.date), y: .value("Value", value(focus).doubleValue))
-                            .symbol(Circle().strokeBorder(lineWidth: 2))
-                            .symbolSize(80)
-                            .foregroundStyle(color)
-                    }
-                }
-                .chartXSelection(value: $selected)
-                .chartYScale(domain: .automatic(includesZero: false))
-                .phoneChartAxes(starts: starts, period: period, code: code)
-                .frame(height: 165)
-                CapsuleSwitch(options: Series.allCases, selection: $series) {
-                    switch $0 {
-                    case .net: return tr("Net")
-                    case .assets: return tr("Assets")
-                    case .debts: return tr("Debts")
-                    }
-                }
+            Spacer(minLength: 6)
+            if let delta, delta != 0 {
+                Text(Fmt.money(delta, code, showSign: true))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle((series == .debts ? delta <= 0 : delta >= 0)
+                                     ? FlowPalette.income : FlowPalette.expense)
             }
-            .frame(maxWidth: .infinity)
+        } content: {
+            if points.isEmpty {
+                Text(tr("No records in this period"))
+                    .font(DS.caption)
+                    .foregroundStyle(DS.textTertiary)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            } else {
+                VStack(spacing: 9) {
+                    if let focus {
+                        PhoneFocusChip(text: "\(PhoneChartAxis.focus(focus.date, period: period))  \(Fmt.money(value(focus), code))")
+                    }
+                    Chart {
+                        ForEach(points) { point in
+                            AreaMark(x: .value("Date", point.date), y: .value("Value", value(point).doubleValue))
+                                .foregroundStyle(LinearGradient(colors: [color.opacity(0.32), color.opacity(0.04)],
+                                                                startPoint: .top, endPoint: .bottom))
+                                .interpolationMethod(.monotone)
+                            LineMark(x: .value("Date", point.date), y: .value("Value", value(point).doubleValue))
+                                .foregroundStyle(color)
+                                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                                .interpolationMethod(.monotone)
+                        }
+                        if let last = points.last, let end = ahead.last {
+                            RuleMark(xStart: .value("Date", last.date), xEnd: .value("Date", end),
+                                     y: .value("Value", value(last).doubleValue))
+                                .foregroundStyle(color.opacity(0.7))
+                                .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        }
+                        if let focus {
+                            PointMark(x: .value("Date", focus.date), y: .value("Value", value(focus).doubleValue))
+                                .symbol(Circle().strokeBorder(lineWidth: 2))
+                                .symbolSize(80)
+                                .foregroundStyle(color)
+                        }
+                    }
+                    .chartXSelection(value: $selected)
+                    .chartXScale(domain: period.start...period.end())
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .phoneChartAxes(starts: starts, period: period, code: code)
+                    .frame(height: 165)
+                    CapsuleSwitch(options: Series.allCases, selection: $series) {
+                        switch $0 {
+                        case .net: return tr("Net")
+                        case .assets: return tr("Assets")
+                        case .debts: return tr("Debts")
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
         }
     }
 }
@@ -840,6 +997,7 @@ struct PhoneSummaryCard: View {
     let summary: CashSummary
     let period: CashPeriod
     let code: String
+    var onOpenBucket: ((CashBucket) -> Void)? = nil
     @AppStorage("phoneSummaryBalanceColor") private var balanceColor = true
 
     private var rows: [CashBucket] {
@@ -855,29 +1013,44 @@ struct PhoneSummaryCard: View {
 
     var body: some View {
         let title = period.bucketComponent == .day ? tr("Daily summary") : tr("Monthly summary")
-        PhoneCard(title: "\(title)(\(code))", icon: "tablecells.fill") {
+        PhoneCard(title: "\(title) (\(code))", icon: "tablecells.fill") {
             Spacer(minLength: 6)
-            PhoneChip(text: balanceColor ? tr("Balance color") : tr("No balance color")) { balanceColor.toggle() }
+            PhoneChip(text: balanceColor ? tr("Balance color") : tr("No balance color"),
+                      symbol: nil, active: balanceColor) { balanceColor.toggle() }
         } content: {
-            Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 12) {
-                GridRow {
-                    Text(tr("Date")).gridColumnAlignment(.leading)
-                    Text(tr("Expense"))
-                    Text(tr("Income"))
-                    Text(tr("Balance"))
+            if rows.isEmpty {
+                Text(tr("No records in this period"))
+                    .font(DS.caption)
+                    .foregroundStyle(DS.textTertiary)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                VStack(spacing: 0) {
+                    Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 12) {
+                        GridRow {
+                            Text(tr("Date")).gridColumnAlignment(.leading)
+                            Text(tr("Expense"))
+                            Text(tr("Income"))
+                            Text(tr("Balance"))
+                        }
+                        .font(.system(size: 12.5, weight: .regular).monospacedDigit())
+                        .foregroundStyle(DS.textSecondary)
+                        line(tr("Total"), summary.expense, summary.income, summary.balance, strong: true)
+                        line(tr("Average"), summary.averageExpense, summary.averageIncome, summary.averageBalance, strong: true)
+                        Divider().overlay(DS.border)
+                        ForEach(rows) { bucket in
+                            line(label(bucket.start), bucket.expense, bucket.income, bucket.balance, strong: false)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    Haptics.light()
+                                    onOpenBucket?(bucket)
+                                }
+                        }
+                    }
                 }
-                .font(.system(size: 12.5, weight: .regular).monospacedDigit())
-                .foregroundStyle(DS.textSecondary)
-                line(tr("Total"), summary.expense, summary.income, summary.balance, strong: true)
-                line(tr("Average"), summary.averageExpense, summary.averageIncome, summary.averageBalance, strong: true)
-                Divider().overlay(DS.border)
-                ForEach(rows) { bucket in
-                    line(label(bucket.start), bucket.expense, bucket.income, bucket.balance, strong: false)
-                }
+                .padding(12)
+                .background(DS.tile)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .padding(11)
-            .background(DS.tile)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -888,7 +1061,7 @@ struct PhoneSummaryCard: View {
                 .foregroundStyle(strong ? DS.textPrimary : DS.textSecondary)
                 .gridColumnAlignment(.leading)
             Text(Fmt.money(expense, code)).foregroundStyle(DS.textPrimary)
-            Text(Fmt.money(income, code)).foregroundStyle(DS.textPrimary)
+            Text(Fmt.money(income, code)).foregroundStyle(income > 0 ? FlowPalette.income : DS.textTertiary)
             Text(Fmt.money(balance, code, showSign: true))
                 .foregroundStyle(balanceColor ? (balance >= 0 ? FlowPalette.income : FlowPalette.expense)
                                               : DS.textPrimary)
@@ -911,27 +1084,80 @@ struct PhoneRangeSheet: View {
         self.apply = apply
     }
 
+    private func applyPreset(days: Int) {
+        Haptics.selection()
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        to = today
+        from = cal.date(byAdding: .day, value: -(days - 1), to: today) ?? today
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                DatePicker(tr("Start"), selection: $from, displayedComponents: .date)
-                DatePicker(tr("End"), selection: $to, in: from..., displayedComponents: .date)
-            }
-            .contentMargins(.horizontal, DS.phoneMargin, for: .scrollContent)
-            .phoneHeader(background: Color(.systemGroupedBackground)) {
-                PhoneHeader(title: tr("Custom range")) {
+        VStack(spacing: 16) {
+            ZStack {
+                Text(tr("Custom range"))
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(DS.textPrimary)
+                HStack {
                     Button(tr("Cancel")) { dismiss() }
-                } trailing: {
+                        .foregroundStyle(DS.textSecondary)
+                        .buttonStyle(PressOpacityButtonStyle())
+                    Spacer()
                     Button(tr("Done")) {
+                        Haptics.success()
                         apply(CashPeriod(from: from, through: to))
                         dismiss()
                     }
                     .fontWeight(.semibold)
+                    .foregroundStyle(DS.accentText)
+                    .buttonStyle(PressOpacityButtonStyle())
                 }
+                .font(.system(size: 16))
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+
+            HStack(spacing: 8) {
+                presetButton(tr("Last 7 days"), days: 7)
+                presetButton(tr("Last 30 days"), days: 30)
+                presetButton(tr("Last 90 days"), days: 90)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+
+            VStack(spacing: 0) {
+                DatePicker(tr("Start"), selection: $from, displayedComponents: .date)
+                    .padding(.horizontal, 18)
+                    .frame(height: 54)
+                Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                DatePicker(tr("End"), selection: $to, in: from..., displayedComponents: .date)
+                    .padding(.horizontal, 18)
+                    .frame(height: 54)
+            }
+            .tint(DS.accentText)
+            .background(DS.panel)
+            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+            .padding(.horizontal, 20)
+            Spacer(minLength: 0)
         }
-        .presentationDetents([.medium])
-        .scrollIndicators(.hidden)
+        .background(DS.page)
+        .onChange(of: from) { _, next in
+            if to < next { to = next }
+        }
+        .presentationDetents([.height(340), .medium])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func presetButton(_ title: String, days: Int) -> some View {
+        Button { applyPreset(days: days) } label: {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(DS.textSecondary)
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background(Capsule().fill(DS.panel))
+        }
+        .buttonStyle(PressOpacityButtonStyle())
     }
 }
 
@@ -940,31 +1166,84 @@ struct PhoneRecordsSelection: Identifiable {
     let title: String
     let kinds: Set<TransactionKind>
     let period: CashPeriod
+    var showsPeriodInTitle = true
 }
 
 struct PhoneRecordsSheet: View {
+    enum SortMode { case date, amount }
+
+    @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Transaction.date, order: .reverse) private var transactions: [Transaction]
+    @Query private var rates: [CurrencyRate]
     let selection: PhoneRecordsSelection
     @State private var editing: Transaction?
+    @State private var sortMode: SortMode = .date
+
+    private var headerTitle: String {
+        if !selection.showsPeriodInTitle || selection.title == selection.period.title {
+            return selection.title
+        }
+        return "\(selection.title) · \(selection.period.title)"
+    }
 
     var body: some View {
-        let shown = transactions.filter {
+        let converter = CurrencyConverter(rates: rates, base: app.baseCurrency)
+        let base = transactions.filter {
             selection.kinds.contains($0.kind) && selection.period.contains($0.date) && !$0.excludeFromStats
         }
-        NavigationStack {
-            ScrollView {
-                RecordList(transactions: shown, showsDate: true, editing: $editing)
-                    .padding(.horizontal, DS.phoneMargin)
+        let shown = sortMode == .amount
+            ? base.sorted {
+                converter.toBase($0.netAmount, $0.currencyCode)
+                    > converter.toBase($1.netAmount, $1.currencyCode)
             }
-            .background(DS.panel)
-            .phoneHeader(background: DS.panel) {
-                PhoneHeader(title: "\(selection.title) · \(selection.period.title)") {
-                    Button(tr("Done")) { dismiss() }.fontWeight(.semibold)
+            : base
+        VStack(spacing: 0) {
+            ZStack {
+                Text(headerTitle)
+                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                    .foregroundStyle(DS.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 74)
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(DS.textPrimary)
+                            .frame(width: 34, height: 34)
+                            .background(DS.tile)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(PressOpacityButtonStyle())
+                    Spacer()
+                    PhoneChip(text: sortMode == .date ? tr("By date") : tr("By amount"),
+                              symbol: "arrow.up.arrow.down", active: sortMode == .amount) {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            sortMode = sortMode == .date ? .amount : .date
+                        }
+                    }
                 }
             }
+            .padding(.horizontal, DS.phoneMargin)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    RecordList(transactions: shown, showsDate: true, editing: $editing)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(DS.panel)
+                .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                .padding(.horizontal, DS.phoneMargin)
+                .padding(.bottom, 28)
+            }
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
+        .background(DS.page)
+        .presentationDragIndicator(.visible)
         .sheet(item: $editing) { RecordDetailView(transaction: $0) }
     }
 }

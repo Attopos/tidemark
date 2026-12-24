@@ -7,9 +7,8 @@ struct AnalysisView: View {
     @Query private var accounts: [Account]
     @Query private var rates: [CurrencyRate]
 
-    @State private var editing: Transaction?
-
     var body: some View {
+        let _ = app.amountsHidden
         @Bindable var app = app
         let snapshot = LedgerSnapshot(transactions: transactions, accounts: accounts, rates: rates,
                                       code: app.baseCurrency)
@@ -34,9 +33,10 @@ struct AnalysisView: View {
                             title
                             Spacer(minLength: 12)
                             PeriodBar(period: $app.cashPeriod)
+                            AmountsToggle(hidden: $app.amountsHidden)
                         }
                         VStack(alignment: .leading, spacing: 12) {
-                            title
+                            HStack { title; Spacer(); AmountsToggle(hidden: $app.amountsHidden) }
                             PeriodBar(period: $app.cashPeriod)
                         }
                     }
@@ -73,7 +73,6 @@ struct AnalysisView: View {
             }
         }
         .background(DS.page)
-        .sheet(item: $editing) { RecordDetailView(transaction: $0) }
     }
 
     private func figuresPanel(_ summary: CashSummary, code: String) -> some View {
@@ -115,6 +114,7 @@ struct AnalysisView: View {
 }
 
 struct SummaryTable: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let buckets: [CashBucket]
     let summary: CashSummary
     let period: CashPeriod
@@ -132,6 +132,7 @@ struct SummaryTable: View {
     }
 
     var body: some View {
+        let _ = amountsHidden
         Panel(title: period.bucketComponent == .day ? tr("Daily summary") : tr("Monthly summary")) {
             Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 9) {
                 GridRow {

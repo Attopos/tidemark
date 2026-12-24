@@ -30,10 +30,10 @@ enum RecordField: String, Identifiable {
     var detents: Set<PresentationDetent> {
         switch self {
         case .type, .currency, .account, .toAccount: return [.medium, .large]
-        case .date: return [.height(560)]
-        case .reimbursement: return [.height(300)]
-        case .amount, .arrived, .discount, .refund, .fee: return [.height(480)]
-        default: return [.height(230)]
+        case .date: return [.height(560), .large]
+        case .reimbursement: return [.height(320), .medium]
+        case .amount, .arrived, .discount, .refund, .fee: return [.height(480), .large]
+        default: return [.height(260), .medium]
         }
     }
     #endif
@@ -51,8 +51,13 @@ struct RecordFieldEditor: View {
     @State private var claimText = ""
     @State private var kind: TransactionKind = .expense
     @State private var expanded = ""
+    @State private var stats = EntryStats()
     @State private var input = EntryInput()
+    @State private var hint: String?
+    @State private var hintTask: Task<Void, Never>?
+    @State private var shakeTrigger: CGFloat = 0
     @FocusState private var focused: Bool
+    @FocusState private var claimFocused: Bool
 
     private static let posix = Locale(identifier: "en_US_POSIX")
 
@@ -68,7 +73,7 @@ struct RecordFieldEditor: View {
     }
 
     private var needsSave: Bool {
-        [.date, .reimbursement, .remark, .address].contains(field) || field.isNumber
+        [.date, .reimbursement, .remark, .address].contains(field)
     }
 
     var body: some View {
@@ -79,9 +84,23 @@ struct RecordFieldEditor: View {
         }
         .background(DS.page)
         #if os(macOS)
-        .frame(width: 460, height: field.isNumber ? 470 : field == .remark || field == .address ? 200 : 520)
+        .frame(width: 460, height: field.isNumber ? 470 : field == .remark || field == .address ? 220 : field == .reimbursement ? 240 : 520)
         #endif
         .onAppear(perform: load)
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if focused || claimFocused {
+                    Spacer()
+                    Button(tr("Done")) {
+                        focused = false
+                        claimFocused = false
+                    }
+                    .foregroundStyle(DS.accentText)
+                }
+            }
+        }
+        #endif
     }
 
     private var header: some View {
@@ -92,17 +111,18 @@ struct RecordFieldEditor: View {
             HStack {
                 Button(tr("Cancel")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .buttonStyle(PressOpacityButtonStyle())
                 Spacer()
                 if needsSave {
                     Button(tr("Done")) { save() }
                         .fontWeight(.medium)
                         .keyboardShortcut(.defaultAction)
+                        .buttonStyle(PressOpacityButtonStyle())
                         .disabled(!canSave)
                 }
             }
             .font(.system(size: 16))
             .foregroundStyle(DS.accentText)
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 20)
         .padding(.top, 18)
@@ -130,12 +150,25 @@ struct RecordFieldEditor: View {
                 let name = L10n.current.locale.localizedString(forCurrencyCode: code) ?? code
                 return name == code ? code : "\(name) (\(code))"
             } choose: { code in
+                Haptics.selection()
                 transaction.currencyCode = code
                 commit()
             }
         case .account, .toAccount:
             AccountPickerList(selected: field == .account ? transaction.account?.id : transaction.transferAccount?.id) { account in
-                if field == .account { transaction.account = account } else { transaction.transferAccount = account }
+                Haptics.selection()
+                let isTransfer = transaction.kind == .transfer || transaction.kind == .liabilityPayment
+                if field == .account {
+                    if isTransfer && transaction.transferAccount?.id == account.id {
+                        transaction.transferAccount = transaction.account
+                    }
+                    transaction.account = account
+                } else {
+                    if isTransfer && transaction.account?.id == account.id {
+                        transaction.account = transaction.transferAccount
+                    }
+                    transaction.transferAccount = account
+                }
                 commit()
             }
         case .type:
@@ -147,14 +180,32 @@ struct RecordFieldEditor: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .onChange(of: claim) { _, next in
+                    Haptics.selection()
+                    if next == .claimed {
+                        if claimText.isEmpty {
+                            let rest = max(Decimal(0), transaction.amount - transaction.refundAmount)
+                            claimText = Self.string(rest)
+                        }
+                        Task { @MainActor in claimFocused = true }
+                    } else {
+                        claimFocused = false
+                    }
+                }
                 if claim == .claimed {
-                    TextField(tr("Paid back"), text: $claimText)
-                        .amountKeyboard()
-                        .font(DS.money(22))
-                        .padding(.horizontal, 16)
-                        .frame(height: 52)
-                        .background(DS.panel)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(tr("Paid back"))
+                            .font(DS.caption)
+                            .foregroundStyle(DS.textSecondary)
+                        TextField(tr("Paid back"), text: $claimText)
+                            .amountKeyboard()
+                            .font(DS.money(22))
+                            .focused($claimFocused)
+                            .padding(.horizontal, 16)
+                            .frame(height: 52)
+                            .background(DS.panel)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
                 }
             }
             .padding(.horizontal, 20)
@@ -165,10 +216,40 @@ struct RecordFieldEditor: View {
         field == .arrived ? (transaction.transferAccount?.currencyCode ?? transaction.currencyCode) : transaction.currencyCode
     }
 
+    private func showHint(_ message: String) {
+        Haptics.warning()
+        hintTask?.cancel()
+        withAnimation(.snappy(duration: 0.2)) {
+            hint = message
+            shakeTrigger += 1
+        }
+        hintTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1700))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { hint = nil }
+        }
+    }
+
     private var calculator: some View {
         EntryPad(input: input, kind: field == .amount ? transaction.kind : .transfer, currency: currencyCode,
-                 date: transaction.date, savedCount: 0, editing: true) { _ in
-            if input.hasOperator { input.set(amount: input.amount) } else if canSave { save() }
+                 date: transaction.date, savedCount: 0, editing: true, hint: hint, shakeTrigger: shakeTrigger) { _ in
+            if input.hasOperator {
+                if let value = input.amount {
+                    input.set(amount: value)
+                } else {
+                    showHint(tr("Enter a positive amount"))
+                }
+            } else if canSave {
+                save()
+            } else {
+                showHint(tr("Enter an amount"))
+            }
+        }
+        .onChange(of: input.expression) { _, _ in
+            if hint != nil {
+                hintTask?.cancel()
+                hint = nil
+            }
         }
         .padding(.horizontal, 20)
     }
@@ -192,7 +273,7 @@ struct RecordFieldEditor: View {
                             choose: @escaping (String) -> Void) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                ForEach(options, id: \.self) { option in
+                ForEach(Array(options.enumerated()), id: \.element) { index, option in
                     Button { choose(option) } label: {
                         HStack {
                             Text(label(option)).foregroundStyle(DS.textPrimary)
@@ -206,8 +287,10 @@ struct RecordFieldEditor: View {
                         .frame(height: 50)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                    .buttonStyle(RowPressButtonStyle())
+                    if index < options.count - 1 {
+                        Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                    }
                 }
             }
             .background(DS.panel)
@@ -219,7 +302,6 @@ struct RecordFieldEditor: View {
     }
 
     private var typePicker: some View {
-        let stats = EntryStats.latest ?? EntryStats.load(context)
         let names = stats.categories[kind] ?? []
         return VStack(spacing: 12) {
             Picker("", selection: $kind) {
@@ -231,12 +313,15 @@ struct RecordFieldEditor: View {
             .padding(.horizontal, 20)
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(names, id: \.self) { name in
+                    ForEach(Array(names.enumerated()), id: \.element) { index, name in
                         let subs = stats.subcategories[kind]?[name] ?? []
                         categoryRow(name, selected: transaction.kind == kind && transaction.category == name,
                                     hasChildren: !subs.isEmpty, open: expanded == name) {
                             if subs.isEmpty { choose(name, "") }
-                            else { withAnimation(.snappy(duration: 0.2)) { expanded = expanded == name ? "" : name } }
+                            else {
+                                Haptics.selection()
+                                withAnimation(.snappy(duration: 0.2)) { expanded = expanded == name ? "" : name }
+                            }
                         }
                         if expanded == name {
                             categoryRow(name, label: tr("No subcategory"), indent: true,
@@ -248,7 +333,9 @@ struct RecordFieldEditor: View {
                                                 && transaction.subcategory == sub) { choose(name, sub) }
                             }
                         }
-                        Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                        if index < names.count - 1 {
+                            Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+                        }
                     }
                 }
                 .background(DS.panel)
@@ -285,10 +372,11 @@ struct RecordFieldEditor: View {
             .frame(height: indent ? 46 : 54)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressButtonStyle())
     }
 
     private func choose(_ category: String, _ subcategory: String) {
+        Haptics.selection()
         if transaction.kind != kind {
             transaction.kind = kind
             if kind != .expense {
@@ -313,6 +401,11 @@ struct RecordFieldEditor: View {
         date = transaction.date
         claim = transaction.claimStatus
         claimText = Self.string(transaction.claimAmount)
+        if field == .type {
+            stats = EntryStats.latest ?? EntryStats.load(context)
+            let container = context.container
+            Task { @MainActor in stats = await EntryStats.refresh(container) }
+        }
         switch field {
         case .amount: text = Self.string(transaction.amount)
         case .arrived: text = Self.string(transaction.transferAmount)
@@ -361,7 +454,7 @@ struct RecordFieldEditor: View {
         case .date: transaction.date = date
         case .reimbursement:
             transaction.claimStatus = claim
-            let rest = transaction.amount - transaction.refundAmount
+            let rest = max(Decimal(0), transaction.amount - transaction.refundAmount)
             transaction.claimAmount = claim == .claimed ? min(Self.decimal(claimText) ?? rest, rest) : 0
         default: break
         }
@@ -369,6 +462,7 @@ struct RecordFieldEditor: View {
     }
 
     private func commit() {
+        Haptics.success()
         transaction.updatedAt = Date()
         try? context.save()
         dismiss()
@@ -384,37 +478,46 @@ struct AccountPickerList: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                ForEach(accounts) { account in
-                    Button { choose(account) } label: {
-                        HStack(spacing: 12) {
-                            AccountIcon(account: account, size: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(account.name)
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(DS.textPrimary)
-                                let type = account.typeLabel.isEmpty ? account.guessedTypeLabel : account.typeLabel
-                                Text(type.isEmpty ? account.currencyCode : "\(type) · \(account.currencyCode)")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(DS.textTertiary)
+            if accounts.isEmpty {
+                Text(tr("No accounts yet"))
+                    .font(DS.body)
+                    .foregroundStyle(DS.textTertiary)
+                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
+                        Button { choose(account) } label: {
+                            HStack(spacing: 12) {
+                                AccountIcon(account: account, size: 32)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(account.name)
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(DS.textPrimary)
+                                    let type = account.typeLabel.isEmpty ? account.guessedTypeLabel : account.typeLabel
+                                    Text(type.isEmpty ? account.currencyCode : "\(type) · \(account.currencyCode)")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(DS.textTertiary)
+                                }
+                                Spacer()
+                                if account.id == selected {
+                                    Image(systemName: "checkmark").foregroundStyle(DS.accentText)
+                                }
                             }
-                            Spacer()
-                            if account.id == selected {
-                                Image(systemName: "checkmark").foregroundStyle(DS.accentText)
-                            }
+                            .padding(.horizontal, 18)
+                            .frame(height: 58)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 18)
-                        .frame(height: 58)
-                        .contentShape(Rectangle())
+                        .buttonStyle(RowPressButtonStyle())
+                        if index < accounts.count - 1 {
+                            Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 62)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 62)
                 }
+                .background(DS.panel)
+                .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
         }
         .scrollIndicators(.hidden)
     }
@@ -436,7 +539,7 @@ struct AccountPickerSheet: View {
                     Button(tr("Cancel")) { dismiss() }
                         .font(.system(size: 16))
                         .foregroundStyle(DS.accentText)
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressOpacityButtonStyle())
                         .keyboardShortcut(.cancelAction)
                     Spacer()
                 }
@@ -445,6 +548,7 @@ struct AccountPickerSheet: View {
             .padding(.top, 18)
             .padding(.bottom, 14)
             AccountPickerList(selected: selected) { account in
+                Haptics.selection()
                 choose(account)
                 dismiss()
             }

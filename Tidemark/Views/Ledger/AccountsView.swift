@@ -28,6 +28,7 @@ struct AccountsView: View {
     var body: some View { page.ledgerFeeds(feeds, app: app, section: .accounts) }
 
     @ViewBuilder private var page: some View {
+        let _ = app.amountsHidden
         let snapshot = feeds.derived(app.baseCurrency) {
             PerfLog.time("accounts.snapshot") {
                 LedgerSnapshot(transactions: transactions, accounts: accounts, rates: rates, code: app.baseCurrency)
@@ -56,7 +57,7 @@ struct AccountsView: View {
                 }
                 .padding(.horizontal, wide ? DS.pagePadding : DS.phoneMargin)
                 .padding(.top, wide ? 38 : PageTitle<EmptyView>.pageTop)
-                .padding(.bottom, 110)
+                .padding(.bottom, 36)
                 .frame(maxWidth: 1300, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
@@ -64,28 +65,41 @@ struct AccountsView: View {
         .background(DS.page)
         .sheet(item: $editingAccount) { account in
             AccountEditor(account: account, currentBalance: snapshot.balances[account.id] ?? account.openingBalance)
+                #if os(iOS)
+                .presentationDragIndicator(.visible)
+                #endif
         }
-        .sheet(isPresented: $creating) { AccountEditor(account: nil, currentBalance: 0) }
+        .sheet(isPresented: $creating) {
+            AccountEditor(account: nil, currentBalance: 0)
+                #if os(iOS)
+                .presentationDragIndicator(.visible)
+                #endif
+        }
         #if os(iOS) && DEBUG
         .onReceive(NotificationCenter.default.publisher(for: PerfProbe.openAccountEditor)) { _ in creating = true }
         #endif
         .sheet(isPresented: $reconciling) {
             ReconcileSheet(accounts: snapshot.accounts, balances: snapshot.balances)
+                #if os(iOS)
+                .presentationDragIndicator(.visible)
+                #endif
         }
         .sheet(item: $editingRecord) { RecordDetailView(transaction: $0) }
         #if os(iOS)
         .sheet(item: Binding(get: { snapshot.accounts.first { $0.id == selectedID } },
                              set: { selectedID = $0?.id })) { account in
-            ScrollView { accountDetail(account, snapshot: snapshot).padding(16) }
-                .background(DS.page)
+            AccountDetailSheet(account: account,
+                               balance: snapshot.balances[account.id] ?? 0,
+                               records: transactions.filter { $0.account?.id == account.id || $0.transferAccount?.id == account.id },
+                               onDeleted: { selectedID = nil })
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         #endif
     }
 
     private var header: some View {
-        @Bindable var app = app
-        return PageTitle(title: tr("Assets")) {
+        PageTitle(title: tr("Assets")) {
             Menu {
                 Button(tr("Reconcile…")) { reconciling = true }
                 Toggle(tr("Show archived"), isOn: $showArchived)
@@ -95,17 +109,19 @@ struct AccountsView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            Button { creating = true } label: {
+            Button {
+                Haptics.light()
+                creating = true
+            } label: {
                 RoundIcon(symbol: "plus", active: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressOpacityButtonStyle())
             .help(tr("Add account"))
         }
         .padding(.bottom, 4)
     }
 
     private func summary(_ snapshot: LedgerSnapshot) -> some View {
-        @Bindable var app = app
         let net = snapshot.netAssets
         var lent: Decimal = 0
         var borrowed: Decimal = 0
@@ -119,20 +135,22 @@ struct AccountsView: View {
                 InlineFigure(label: tr("Total"), value: Fmt.money(net.assets, snapshot.code))
                 InlineFigure(label: tr("Debts"), value: Fmt.money(net.debts, snapshot.code))
             }
-            HStack(spacing: TS.cardSpacing) {
-                smallCard(tr("Total Borrowing"), Fmt.money(Swift.max(0, borrowed), snapshot.code),
-                          icon: "arrow.down", tint: DS.textTertiary)
-                smallCard(tr("Total Lending"), Fmt.money(Swift.max(0, lent), snapshot.code),
-                          icon: "arrow.up", tint: DS.lime)
+            if borrowed > 0 || lent > 0 {
+                HStack(spacing: TS.cardSpacing) {
+                    smallCard(tr("Total Borrowing"), Fmt.money(Swift.max(0, borrowed), snapshot.code),
+                              icon: "arrow.down", tint: DS.tile, iconColor: FlowPalette.expense)
+                    smallCard(tr("Total Lending"), Fmt.money(Swift.max(0, lent), snapshot.code),
+                              icon: "arrow.up", tint: DS.tile, iconColor: FlowPalette.income)
+                }
             }
         }
     }
 
-    private func smallCard(_ title: String, _ value: String, icon: String, tint: Color) -> some View {
+    private func smallCard(_ title: String, _ value: String, icon: String, tint: Color, iconColor: Color) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(DS.ink)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(iconColor)
                 .frame(width: 26, height: 26)
                 .background(tint)
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -170,13 +188,22 @@ struct AccountsView: View {
         }
         ForEach(AccountGroup.allCases) { group in
             let members = visible.filter { $0.group == group }
-                .sorted { Swift.abs(baseValue($0, snapshot).doubleValue) > Swift.abs(baseValue($1, snapshot).doubleValue) }
+                .sorted {
+                    let a = Swift.abs(baseValue($0, snapshot).doubleValue)
+                    let b = Swift.abs(baseValue($1, snapshot).doubleValue)
+                    return a == b ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : a > b
+                }
             if !members.isEmpty {
+                let isDebtGroup = group == .credit || group == .payable
                 let total = members.filter { $0.includeInNetWorth && !$0.isArchived }
                     .reduce(Decimal(0)) { $0 + baseValue($1, snapshot) }
+                let displayTotal = isDebtGroup ? Swift.max(0, -total) : total
                 let folded = collapsed.contains(group.rawValue)
                 VStack(alignment: .leading, spacing: 8) {
-                    Button { withAnimation(.easeInOut(duration: 0.2)) { toggle(group) } } label: {
+                    Button {
+                        Haptics.light()
+                        withAnimation(.snappy(duration: 0.22)) { toggle(group) }
+                    } label: {
                         HStack(spacing: 4) {
                             Text(group.displayName)
                                 .font(TS.title.weight(.medium))
@@ -185,17 +212,19 @@ struct AccountsView: View {
                                 .font(TS.label)
                                 .foregroundStyle(DS.textTertiary)
                             Spacer(minLength: 8)
-                            Text("\(tr("Balance")): \(Fmt.money(total, snapshot.code))")
+                            Text("\(isDebtGroup ? tr("Owed") : tr("Balance")): \(Fmt.money(displayTotal, snapshot.code))")
                                 .font(TS.label)
                                 .foregroundStyle(DS.textTertiary)
                                 .lineLimit(1)
-                            Image(systemName: folded ? "chevron.right" : "chevron.down")
+                            Image(systemName: "chevron.down")
                                 .font(.system(size: 11))
                                 .foregroundStyle(DS.textTertiary)
+                                .rotationEffect(.degrees(folded ? -90 : 0))
                         }
+                        .frame(minHeight: 32)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
                     if !folded {
                         VStack(spacing: 0) {
                             ForEach(Array(members.enumerated()), id: \.element.id) { index, account in
@@ -207,6 +236,7 @@ struct AccountsView: View {
                         }
                         .background(DS.panel)
                         .clipShape(RoundedRectangle(cornerRadius: TS.cardRadius, style: .continuous))
+                        .transition(.opacity)
                     }
                 }
                 .padding(.top, 6)
@@ -229,9 +259,12 @@ struct AccountsView: View {
     private func accountRow(_ account: Account, snapshot: LedgerSnapshot) -> some View {
         let selected = selectedID == account.id
         let balance = snapshot.balances[account.id] ?? 0
-        let isCredit = account.group == .credit
+        let isDebt = account.group == .credit || account.group == .payable
         let owed = Swift.max(0, -balance)
-        return Button { selectedID = selected ? nil : account.id } label: {
+        return Button {
+            Haptics.light()
+            selectedID = selected ? nil : account.id
+        } label: {
             HStack(alignment: .center, spacing: 12) {
                 AccountIcon(account: account, size: TS.rowIcon)
                 VStack(alignment: .leading, spacing: 2) {
@@ -253,17 +286,21 @@ struct AccountsView: View {
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(Fmt.money(isCredit ? owed : balance, account.currencyCode))
+                    Text(Fmt.money(isDebt ? owed : balance, account.currencyCode))
                         .font(TS.rowFigure)
-                        .foregroundStyle(!isCredit && balance < 0 ? FlowPalette.expense : DS.textPrimary)
+                        .foregroundStyle(!isDebt && balance < 0 ? FlowPalette.expense : DS.textPrimary)
                         .lineLimit(1)
                         .fixedSize()
-                    if isCredit, let limit = account.creditLimit {
+                    if account.group == .credit, let limit = account.creditLimit {
                         Text("\(tr("Avl Credit")): \(Fmt.money(limit - owed, account.currencyCode))")
                             .font(TS.caption)
                             .foregroundStyle(DS.textTertiary)
                             .lineLimit(1)
                             .fixedSize()
+                    } else if account.group == .payable && owed > 0 {
+                        Text(tr("Owed"))
+                            .font(TS.caption)
+                            .foregroundStyle(DS.textTertiary)
                     }
                 }
             }
@@ -272,9 +309,15 @@ struct AccountsView: View {
             .background(selected ? DS.tile : Color.clear)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressButtonStyle())
         .contextMenu {
             Button(tr("Edit…")) { editingAccount = account }
+            Button(account.isArchived ? tr("Unarchive") : tr("Archive")) {
+                Haptics.selection()
+                account.isArchived.toggle()
+                account.updatedAt = Date()
+                try? context.save()
+            }
         }
     }
 
@@ -293,13 +336,16 @@ struct AccountsView: View {
 
     private func accountDetail(_ account: Account, snapshot: LedgerSnapshot) -> some View {
         let records = transactions.filter { $0.account?.id == account.id || $0.transferAccount?.id == account.id }
+        let balance = snapshot.balances[account.id] ?? 0
+        let isDebt = account.group == .credit || account.group == .payable
         return Panel(title: account.name, accessory: {
             Button(tr("Edit…")) { editingAccount = account }
                 .buttonStyle(GhostButtonStyle())
         }) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    StatTile(title: tr("Balance"), value: snapshot.balances[account.id] ?? 0,
+                    StatTile(title: isDebt ? tr("Owed") : tr("Balance"),
+                             value: isDebt ? Swift.max(0, -balance) : balance,
                              code: account.currencyCode)
                     StatTile(title: tr("Records"), value: Decimal(records.count), code: "", isCount: true)
                 }
@@ -308,6 +354,90 @@ struct AccountsView: View {
         }
     }
 }
+
+#if os(iOS)
+private struct AccountDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let account: Account
+    let balance: Decimal
+    let records: [Transaction]
+    let onDeleted: () -> Void
+
+    @State private var editingAccount = false
+    @State private var editingRecord: Transaction?
+
+    private var isDebt: Bool { account.group == .credit || account.group == .payable }
+    private var displayBalance: Decimal { isDebt ? Swift.max(0, -balance) : balance }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                HStack(spacing: 8) {
+                    AccountIcon(account: account, size: 24)
+                    Text(account.name)
+                        .font(.system(size: 17, weight: .medium).monospacedDigit())
+                        .foregroundStyle(DS.textPrimary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 70)
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(DS.textPrimary)
+                            .frame(width: 36, height: 36)
+                            .background(DS.tile)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(PressOpacityButtonStyle())
+                    Spacer()
+                    Button(tr("Edit")) {
+                        Haptics.light()
+                        editingAccount = true
+                    }
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(DS.accentText)
+                    .buttonStyle(PressOpacityButtonStyle())
+                }
+            }
+            .padding(.horizontal, DS.phoneMargin)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        StatTile(title: isDebt ? tr("Owed") : tr("Balance"),
+                                 value: displayBalance, code: account.currencyCode)
+                        if account.group == .credit, let limit = account.creditLimit {
+                            StatTile(title: tr("Avl Credit"),
+                                     value: limit - displayBalance, code: account.currencyCode)
+                        } else {
+                            StatTile(title: tr("Records"), value: Decimal(records.count), code: "", isCount: true)
+                        }
+                    }
+                    VStack(spacing: 0) {
+                        RecordList(transactions: records, showsDate: true, editing: $editingRecord)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(DS.panel)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                }
+                .padding(.horizontal, DS.phoneMargin)
+                .padding(.bottom, 32)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(DS.page)
+        .sheet(isPresented: $editingAccount) {
+            AccountEditor(account: account, currentBalance: balance, onDeleted: onDeleted)
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $editingRecord) { RecordDetailView(transaction: $0) }
+    }
+}
+#endif
 
 struct AccountIcon: View {
     let account: Account
@@ -346,91 +476,144 @@ struct ReconcileSheet: View {
 
     @State private var texts: [UUID: String] = [:]
     @State private var archived: Set<UUID> = []
+    @State private var showArchived = false
 
     private static func parse(_ text: String) -> Decimal? {
         Decimal(string: text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ""),
                 locale: Locale(identifier: "en_US_POSIX"))
     }
 
+    private func isDebt(_ account: Account) -> Bool { account.group == .credit || account.group == .payable }
     private func computed(_ account: Account) -> Decimal { (balances[account.id] ?? 0).rounded(2) }
+    private func displayedComputed(_ account: Account) -> Decimal {
+        let raw = computed(account)
+        return isDebt(account) ? -raw : raw
+    }
+
+    private var visibleAccounts: [Account] {
+        accounts.filter { showArchived || !$0.isArchived }
+    }
 
     private var valid: Bool {
-        accounts.allSatisfy { Self.parse(texts[$0.id] ?? "") != nil }
+        visibleAccounts.allSatisfy { Self.parse(texts[$0.id] ?? "") != nil }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(tr("Reconcile accounts"))
-                .font(DS.title(20))
-                .foregroundStyle(DS.textPrimary)
-            Text(tr("Enter what each account really holds today. The difference goes into its opening balance; records are not touched. Archived accounts leave the totals but keep their records."))
-                .font(DS.caption)
-                .foregroundStyle(DS.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(accounts) { account in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("\(account.name) · \(account.currencyCode)")
-                                .font(.system(size: 14, weight: .regular).monospacedDigit())
-                                .foregroundStyle(DS.textPrimary)
-                                .lineLimit(1)
-                            HStack(spacing: 10) {
-                                Text("\(tr("Ledger says")) \(Fmt.money(computed(account), account.currencyCode))")
-                                    .font(.system(size: 12.5).monospacedDigit())
-                                    .foregroundStyle(DS.textSecondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                                Spacer(minLength: 4)
-                                TextField("", text: Binding(get: { texts[account.id] ?? "" },
-                                                            set: { texts[account.id] = $0 }))
-                                    .textFieldStyle(.plain)
-                                    .signedAmountKeyboard()
-                                    .font(.system(size: 14).monospacedDigit())
-                                    .foregroundStyle(DS.textPrimary)
-                                    .padding(.horizontal, 9)
-                                    .frame(width: 120, height: 30)
-                                    .background(DS.tile)
-                                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                Toggle(tr("Archived"), isOn: Binding(
-                                    get: { archived.contains(account.id) },
-                                    set: { if $0 { archived.insert(account.id) } else { archived.remove(account.id) } }))
-                                    .toggleStyle(LimeCheckboxStyle())
-                                    .font(.system(size: 12.5).monospacedDigit())
-                                    .foregroundStyle(DS.textSecondary)
-                                    .lineLimit(1)
-                                    .fixedSize()
-                            }
-                        }
-                    }
-                }
-                .padding(.trailing, 6)
-            }
-            .frame(maxHeight: 460)
+        VStack(spacing: 0) {
             HStack {
-                Spacer()
                 Button(tr("Cancel")) { dismiss() }
                     .buttonStyle(GhostButtonStyle())
                     .keyboardShortcut(.cancelAction)
+                Spacer()
+                Text(tr("Reconcile accounts"))
+                    .font(.system(size: 17, weight: .medium).monospacedDigit())
+                    .foregroundStyle(DS.textPrimary)
+                Spacer()
                 Button(tr("Save")) { save() }
                     .buttonStyle(AccentButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(!valid)
-                    .opacity(valid ? 1 : 0.45)
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(tr("Enter what each account really holds today. The difference goes into its opening balance; records are not touched."))
+                            .font(DS.caption)
+                            .foregroundStyle(DS.textSecondary)
+                        Spacer(minLength: 8)
+                    }
+                    Toggle(tr("Show archived"), isOn: $showArchived)
+                        .toggleStyle(.switch)
+                        .tint(DS.accent)
+                        .font(.system(size: 14).monospacedDigit())
+                        .foregroundStyle(DS.textSecondary)
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(visibleAccounts.enumerated()), id: \.element.id) { index, account in
+                            let current = displayedComputed(account)
+                            let parsed = Self.parse(texts[account.id] ?? "")
+                            let diff = parsed.map { $0 - current } ?? 0
+                            let invalid = parsed == nil
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 10) {
+                                    AccountIcon(account: account, size: 28)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(account.name)
+                                            .font(.system(size: 15, weight: .medium).monospacedDigit())
+                                            .foregroundStyle(DS.textPrimary)
+                                            .lineLimit(1)
+                                        Text("\(isDebt(account) ? tr("Owed") : tr("Ledger says")) \(Fmt.money(current, account.currencyCode, maskable: false))")
+                                            .font(.system(size: 12).monospacedDigit())
+                                            .foregroundStyle(DS.textTertiary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 6)
+                                    if diff != 0 && !invalid {
+                                        Text(Fmt.money(diff, account.currencyCode, showSign: true, maskable: false))
+                                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                            .foregroundStyle(DS.accentText)
+                                    }
+                                }
+                                HStack(spacing: 10) {
+                                    TextField("", text: Binding(get: { texts[account.id] ?? "" },
+                                                                set: { texts[account.id] = $0 }))
+                                        .textFieldStyle(.plain)
+                                        .signedAmountKeyboard()
+                                        .font(.system(size: 15).monospacedDigit())
+                                        .foregroundStyle(DS.textPrimary)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 36)
+                                        .background(DS.tile)
+                                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                .strokeBorder(invalid ? FlowPalette.expense : .clear, lineWidth: 1)
+                                        )
+                                    Toggle(tr("Archived"), isOn: Binding(
+                                        get: { archived.contains(account.id) },
+                                        set: { if $0 { archived.insert(account.id) } else { archived.remove(account.id) } }))
+                                        .toggleStyle(LimeCheckboxStyle())
+                                        .font(.system(size: 13).monospacedDigit())
+                                        .foregroundStyle(DS.textSecondary)
+                                        .fixedSize()
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            if index < visibleAccounts.count - 1 {
+                                Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 54)
+                            }
+                        }
+                    }
+                    .background(DS.panel)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 28)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .editorSheet(width: 600)
+        .background(DS.page)
+        #if os(macOS)
+        .frame(width: 560, height: 560)
+        #endif
         .onAppear {
             for account in accounts {
-                texts[account.id] = NSDecimalNumber(decimal: computed(account)).stringValue
+                texts[account.id] = NSDecimalNumber(decimal: displayedComputed(account)).stringValue
                 if account.isArchived { archived.insert(account.id) }
             }
         }
     }
 
     private func save() {
-        for account in accounts {
-            guard let actual = Self.parse(texts[account.id] ?? "") else { continue }
+        for account in visibleAccounts {
+            guard let entered = Self.parse(texts[account.id] ?? "") else { continue }
+            let actual = isDebt(account) ? -entered : entered
             let difference = actual - computed(account)
             let isArchived = archived.contains(account.id)
             guard difference != 0 || isArchived != account.isArchived else { continue }
@@ -439,6 +622,7 @@ struct ReconcileSheet: View {
             account.updatedAt = Date()
         }
         try? context.save()
+        Haptics.success()
         dismiss()
     }
 }

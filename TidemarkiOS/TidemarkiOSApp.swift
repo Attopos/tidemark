@@ -71,8 +71,10 @@ struct PhoneRootView: View {
         .preferredColorScheme(app.appearance.colorScheme)
         .tint(DS.accentText)
         .scrollIndicators(.hidden)
-        .id("\(app.language.rawValue)-\(app.amountsHidden)")
+        .id(app.language.rawValue)
         .environment(\.locale, app.language.locale)
+        .environment(\.amountsHidden, app.amountsHidden)
+        .onChange(of: app.section) { _, _ in Haptics.selection() }
         .sheet(item: $sharedFile) { LedgerImportReview(url: $0.url) }
         .onOpenURL { url in
             if url.pathExtension.lowercased() == "xlsx" { sharedFile = ImportFile(url: url) }
@@ -99,13 +101,26 @@ struct PhoneRootView: View {
             lock.sceneChanged(to: phase)
             if phase == .active { PresetScheduler.run(in: context) }
         }
+        .overlay(alignment: .top) {
+            if let storageError {
+                IssueBanner(issue: DataQualityIssue(severity: .warning,
+                                                    icon: "externaldrive.badge.exclamationmark",
+                                                    message: storageError))
+                    .padding(.horizontal, DS.phoneMargin)
+                    .padding(.top, 8)
+            }
+        }
         .overlay {
             if lock.locked {
                 LockScreenView()
-            } else if lock.enabled && scenePhase != .active {
+                    .transition(.opacity)
+            } else if lock.enabled && !lock.authenticating && scenePhase != .active {
                 PrivacyCover()
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: lock.locked)
+        .animation(.easeInOut(duration: 0.15), value: scenePhase)
         .task { await lock.unlock() }
         .task { _ = await EntryStats.refresh(context.container) }
         #if DEBUG
