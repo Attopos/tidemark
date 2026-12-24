@@ -403,10 +403,6 @@ extension Exposure {
         case .other: return DS.textTertiary
         }
     }
-
-    var ink: Color {
-        self == .crypto || self == .chinaEquity ? .white : DS.ink
-    }
 }
 
 enum AccountGroup: String, CaseIterable, Identifiable {

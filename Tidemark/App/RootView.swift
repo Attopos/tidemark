@@ -122,36 +122,48 @@ private struct SectionRail: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            ForEach([AppSection.ledger, .accounts, .analysis]) { button($0) }
+            ForEach([AppSection.ledger, .accounts, .analysis]) { section in
+                RailButton(section: section, selected: section == selection) { selection = section }
+            }
             Spacer()
-            Divider().frame(width: 44).padding(.vertical, 6)
-            button(.portfolio)
-            button(.settings)
+            Hairline().frame(width: 40).padding(.vertical, 6)
+            RailButton(section: .portfolio, selected: selection == .portfolio) { selection = .portfolio }
+            RailButton(section: .settings, selected: selection == .settings) { selection = .settings }
         }
         .padding(.top, 44)
         .padding(.bottom, 14)
         .frame(width: 76)
         .background(DS.panel)
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(DS.border.opacity(0.6)).frame(width: 0.5)
+        }
     }
+}
 
-    private func button(_ section: AppSection) -> some View {
-        let selected = section == selection
-        return Button { selection = section } label: {
+private struct RailButton: View {
+    let section: AppSection
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: section.icon)
-                    .font(.system(size: 15, weight: .regular).monospacedDigit())
+                    .font(.system(size: 15.5, weight: selected ? .semibold : .regular).monospacedDigit())
                 Text(section.title)
-                    .font(.system(size: 10.5, weight: .regular).monospacedDigit())
+                    .font(.system(size: 10.5, weight: selected ? .medium : .regular).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .foregroundStyle(selected ? DS.accentText : DS.textSecondary)
-            .frame(width: 60, height: 52)
-            .background(selected ? DS.accentDark : Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .foregroundStyle(selected ? DS.accentText : (hovering ? DS.textPrimary : DS.textSecondary))
+            .frame(width: 58, height: 50)
+            .background(selected ? DS.accentDark : (hovering ? DS.tile.opacity(0.65) : Color.clear))
+            .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressOpacityButtonStyle())
+        .onHover { hovering = $0 }
         .help(section.title)
     }
 }

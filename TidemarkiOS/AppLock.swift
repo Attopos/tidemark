@@ -107,13 +107,12 @@ struct LockScreenView: View {
         VStack(spacing: 18) {
             Spacer()
             Image(systemName: "lock.fill")
-                .font(.system(size: 30, weight: .regular).monospacedDigit())
-                .foregroundStyle(DS.heroInk)
+                .font(.system(size: 28, weight: .medium).monospacedDigit())
+                .foregroundStyle(DS.accentText)
                 .frame(width: 72, height: 72)
-                .background(DS.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .surfaceCard(radius: 22)
             Text(tr("Tidemark is locked"))
-                .font(.system(size: 22, weight: .medium).monospacedDigit())
+                .font(.system(size: 22, weight: .semibold).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
             if let message = lock.message {
                 Text(message)

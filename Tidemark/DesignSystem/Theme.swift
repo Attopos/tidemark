@@ -52,23 +52,23 @@ extension NSColor {
 #endif
 
 enum DS {
-    static let bgPrimary    = Color(light: 0xF6F5F7, dark: 0x0E0D10)
-    static let bgSecondary  = Color(light: 0xFFFFFF, dark: 0x18161B)
-    static let bgElevated   = Color(light: 0xECEAEE, dark: 0x221F26)
+    static let bgPrimary    = Color(light: 0xF5F4F7, dark: 0x0C0B0E)
+    static let bgSecondary  = Color(light: 0xFFFFFF, dark: 0x161519)
+    static let bgElevated   = Color(light: 0xEEECEF, dark: 0x211F25)
 
     static let accent       = Color(hex: 0xD93B86)
-    static let selection    = Color(light: 0xFFFFFF, dark: 0x3A3740)
-    static let accentDark   = Color(light: 0xFBE3EC, dark: 0x3A1A2B)
-    static let accentText   = Color(light: 0xC0306B, dark: 0xEC6A9B)
+    static let selection    = Color(light: 0xFFFFFF, dark: 0x33303A)
+    static let accentDark   = Color(light: 0xFBE4EE, dark: 0x38192A)
+    static let accentText   = Color(light: 0xC0306B, dark: 0xF06EA0)
 
-    static let textPrimary  = Color(light: 0x141217, dark: 0xF5F3F6)
-    static let textSecondary = Color(light: 0x5E5A64, dark: 0x9A96A0)
-    static let textTertiary = Color(light: 0x8B8791, dark: 0x6A6670)
+    static let textPrimary  = Color(light: 0x141217, dark: 0xF5F4F7)
+    static let textSecondary = Color(light: 0x5E5A64, dark: 0x9B97A2)
+    static let textTertiary = Color(light: 0x8E8A95, dark: 0x6A6672)
 
-    static let border       = Color(light: 0xE2E0E5, dark: 0x2A272E)
+    static let border       = Color(light: 0xE4E2E8, dark: 0x2B2832)
 
     static let finBlue      = Color(light: 0x5E5A64, dark: 0xB5B1BB)
-    static let positive     = Color(light: 0x0F9E6E, dark: 0x3DD9A0)
+    static let positive     = Color(light: 0x0A875C, dark: 0x3DD9A0)
     static let negative     = Color(hex: 0xD93B86)
     static let warning      = Color(light: 0xC47F00, dark: 0xF5B83D)
 
@@ -82,31 +82,71 @@ enum DS {
         index >= 0 && index < categorical.count ? categorical[index] : categoricalOther
     }
 
-    static let heroInk = Color(hex: 0x141217)
-    static let heroInkSecondary = Color(hex: 0x141217).opacity(0.62)
+    static let heroInk = Color.white
+    static let heroInkSecondary = Color.white.opacity(0.75)
 
-    static let cardRadius: CGFloat = 16
-    static let smallRadius: CGFloat = 10
+    static let radiusCard: CGFloat = 20
+    static let radiusInner: CGFloat = 12
+    static let radiusControl: CGFloat = 8
+    static let cardRadius: CGFloat = 20
+    static let smallRadius: CGFloat = 12
     static let pagePadding: CGFloat = 28
     static let cardPadding: CGFloat = 18
     static let gridGap: CGFloat = 14
 
     static func editorial(_ size: CGFloat = 38) -> Font {
-        .system(size: size, weight: .medium).monospacedDigit()
+        .system(size: size, weight: .semibold).monospacedDigit()
     }
-    static let sectionTitle = Font.system(size: 17, weight: .regular).monospacedDigit()
+    static let sectionTitle = Font.system(size: 16, weight: .semibold).monospacedDigit()
     static let label = Font.system(size: 13, weight: .regular).monospacedDigit()
-    static let body = Font.system(size: 15).monospacedDigit()
-    static let caption = Font.system(size: 13.5).monospacedDigit()
+    static let body = Font.system(size: 15, weight: .regular).monospacedDigit()
+    static let caption = Font.system(size: 13, weight: .regular).monospacedDigit()
 
-    static func money(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .regular).monospacedDigit()
+    static func money(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
+        .system(size: size, weight: weight).monospacedDigit()
     }
-    static let moneyHero = money(40)
-    static let moneyLarge = money(28)
-    static let moneyMedium = money(19)
-    static let moneySmall = money(15)
-    static let moneyTable = money(15)
+    static let moneyHero = money(36, weight: .semibold)
+    static let moneyLarge = money(28, weight: .semibold)
+    static let moneyMedium = money(18, weight: .medium)
+    static let moneySmall = money(15, weight: .medium)
+    static let moneyTable = money(15, weight: .medium)
+}
+
+struct SurfaceCard: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    var radius: CGFloat = DS.radiusCard
+    var fill: Color = DS.panel
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background(fill)
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.06),
+                    lineWidth: 0.5
+                )
+            )
+            .shadow(color: colorScheme == .dark ? .clear : Color.black.opacity(0.04), radius: 12, y: 3)
+    }
+}
+
+struct Hairline: View {
+    var inset: CGFloat = 0
+
+    var body: some View {
+        Rectangle()
+            .fill(DS.border.opacity(0.6))
+            .frame(height: 0.5)
+            .padding(.leading, inset)
+    }
+}
+
+extension View {
+    func surfaceCard(radius: CGFloat = DS.radiusCard, fill: Color = DS.panel) -> some View {
+        modifier(SurfaceCard(radius: radius, fill: fill))
+    }
 }
 
 enum Haptics {

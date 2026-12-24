@@ -21,37 +21,52 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(tr("Settings"))
-                    .font(DS.title(30))
+                    .font(DS.title(28))
+                    .tracking(-0.3)
                     .foregroundStyle(DS.textPrimary)
                     .padding(.bottom, 10)
 
                 MacSetupCard {
-                    MacSetupRow(icon: "icloud.fill", color: Color(white: 0.45), title: tr("iCloud Sync")) {
-                        SyncStatusView().fixedSize()
+                    MacSetupAction(icon: "repeat", title: tr("Periodic Records")) {
+                        showsPresets = true
                     }
+                    MacSetupDivider()
+                    MacSetupAction(icon: "square.grid.2x2", title: tr("Categories")) {
+                        showsCategories = true
+                    }
+                    MacSetupDivider()
+                    MacSetupMenu(icon: "arrow.up.right", tint: FlowPalette.expense, title: tr("Default expense account"),
+                                 options: accountChoices, selection: $app.defaultExpenseAccountID, label: accountLabel)
+                    MacSetupDivider()
+                    MacSetupMenu(icon: "arrow.down.left", tint: FlowPalette.income, title: tr("Default income account"),
+                                 options: accountChoices, selection: $app.defaultIncomeAccountID, label: accountLabel)
                 }
 
                 MacSetupCard {
-                    MacSetupAction(icon: "square.and.arrow.down.fill", color: .indigo, title: tr("Import Data")) {
+                    MacSetupRow(icon: "icloud", title: tr("iCloud Sync")) {
+                        SyncStatusView().fixedSize()
+                    }
+                    MacSetupDivider()
+                    MacSetupAction(icon: "square.and.arrow.down", title: tr("Import Data")) {
                         app.pickLedgerExport(into: context)
                     }
                     MacSetupDivider()
-                    MacSetupAction(icon: "square.and.arrow.up.fill", color: .orange, title: tr("Export Data")) {
+                    MacSetupAction(icon: "square.and.arrow.up", title: tr("Export Data")) {
                         app.exportLedger(from: context)
                     }
                 }
 
                 MacSetupCard {
-                    MacSetupAction(icon: "arrow.clockwise.icloud.fill", color: .mint, title: tr("Back up now"),
+                    MacSetupAction(icon: "arrow.clockwise.icloud", title: tr("Back up now"),
                                    value: app.lastBackup.map { Fmt.relative($0) }) {
                         app.backUp(context)
                     }
                     MacSetupDivider()
-                    MacSetupAction(icon: "doc.badge.arrow.up.fill", color: .mint, title: tr("Export backup")) {
+                    MacSetupAction(icon: "doc.badge.arrow.up", title: tr("Export backup")) {
                         app.exportBackup(context)
                     }
                     MacSetupDivider()
-                    MacSetupAction(icon: "clock.arrow.circlepath", color: .mint, title: tr("Restore from backup…")) {
+                    MacSetupAction(icon: "clock.arrow.circlepath", title: tr("Restore from backup…")) {
                         app.restoreBackup(context)
                     }
                 }
@@ -60,33 +75,13 @@ struct SettingsView: View {
                 }
 
                 MacSetupCard {
-                    MacSetupAction(icon: "repeat", color: .green, title: tr("Periodic Records")) {
-                        showsPresets = true
-                    }
-                    MacSetupDivider()
-                    MacSetupAction(icon: "square.grid.2x2.fill", color: .pink, title: tr("Categories")) {
-                        showsCategories = true
-                    }
-                }
-
-                MacSetupCard {
-                    MacSetupMenu(icon: "arrow.up.right", color: .pink, title: tr("Default expense account"),
-                                 options: accountChoices, selection: $app.defaultExpenseAccountID, label: accountLabel)
-                    MacSetupDivider()
-                    MacSetupMenu(icon: "arrow.down.left", color: .green, title: tr("Default income account"),
-                                 options: accountChoices, selection: $app.defaultIncomeAccountID, label: accountLabel)
-                }
-
-                MacSetupCard {
-                    MacSetupMenu(icon: "sun.max.fill", color: .yellow, title: tr("Appearance"),
+                    MacSetupMenu(icon: "circle.lefthalf.filled", title: tr("Appearance"),
                                  options: AppAppearance.allCases, selection: $app.appearance) { $0.title }
                     MacSetupDivider()
-                    MacSetupMenu(icon: "banknote.fill", color: .blue, title: tr("Currency"),
+                    MacSetupMenu(icon: "banknote", title: tr("Currency"),
                                  options: AppState.baseCurrencies, selection: $app.baseCurrency) { "\(Fmt.symbol(for: $0)) \($0)" }
-                }
-
-                MacSetupCard {
-                    MacSetupMenu(icon: "globe", color: .teal, title: tr("Language"),
+                    MacSetupDivider()
+                    MacSetupMenu(icon: "globe", title: tr("Language"),
                                  options: AppLanguage.allCases, selection: $app.language) { $0.displayName }
                 }
             }
@@ -108,34 +103,33 @@ private struct MacSetupCard<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .surfaceCard(radius: DS.radiusCard)
     }
 }
 
 private struct MacSetupIcon: View {
     let icon: String
-    let color: Color
+    var tint: Color = DS.textPrimary
 
     var body: some View {
         Image(systemName: icon)
-            .font(.system(size: 12.5, weight: .regular).monospacedDigit())
-            .foregroundStyle(.white)
-            .frame(width: 26, height: 26)
-            .background(color)
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .font(.system(size: 13, weight: .medium).monospacedDigit())
+            .foregroundStyle(tint)
+            .frame(width: 28, height: 28)
+            .background(DS.tile)
+            .clipShape(Circle())
     }
 }
 
 private struct MacSetupRow<Trailing: View>: View {
     let icon: String
-    let color: Color
+    var tint: Color = DS.textPrimary
     let title: String
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
         HStack(spacing: 12) {
-            MacSetupIcon(icon: icon, color: color)
+            MacSetupIcon(icon: icon, tint: tint)
             Text(title)
                 .font(.system(size: 14).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
@@ -151,7 +145,7 @@ private struct MacSetupRow<Trailing: View>: View {
 
 private struct MacSetupAction: View {
     let icon: String
-    let color: Color
+    var tint: Color = DS.textPrimary
     let title: String
     var value: String?
     let action: () -> Void
@@ -159,14 +153,14 @@ private struct MacSetupAction: View {
 
     var body: some View {
         Button(action: action) {
-            MacSetupRow(icon: icon, color: color, title: title) {
+            MacSetupRow(icon: icon, tint: tint, title: title) {
                 if let value {
                     Text(value)
                         .font(.system(size: 13).monospacedDigit())
                         .foregroundStyle(DS.textTertiary)
                 }
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .regular).monospacedDigit())
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(DS.textTertiary)
             }
             .background(hovering ? DS.tile.opacity(0.6) : Color.clear)
@@ -178,7 +172,7 @@ private struct MacSetupAction: View {
 
 private struct MacSetupMenu<Option: Hashable>: View {
     let icon: String
-    let color: Color
+    var tint: Color = DS.textPrimary
     let title: String
     let options: [Option]
     @Binding var selection: Option
@@ -199,12 +193,12 @@ private struct MacSetupMenu<Option: Hashable>: View {
                 }
             }
         } label: {
-            MacSetupRow(icon: icon, color: color, title: title) {
+            MacSetupRow(icon: icon, tint: tint, title: title) {
                 Text(label(selection))
-                    .font(.system(size: 14).monospacedDigit())
-                    .foregroundStyle(DS.textTertiary)
+                    .font(.system(size: 13.5).monospacedDigit())
+                    .foregroundStyle(DS.textSecondary)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 11, weight: .regular).monospacedDigit())
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(DS.textTertiary)
             }
             .background(hovering ? DS.tile.opacity(0.6) : Color.clear)
@@ -218,10 +212,7 @@ private struct MacSetupMenu<Option: Hashable>: View {
 
 private struct MacSetupDivider: View {
     var body: some View {
-        Rectangle()
-            .fill(DS.border)
-            .frame(height: 0.5)
-            .padding(.leading, 54)
+        Hairline(inset: 56)
     }
 }
 

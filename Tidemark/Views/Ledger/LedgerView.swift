@@ -94,7 +94,8 @@ struct LedgerView: View {
 
     private var title: some View {
         Text(tr("Ledger"))
-            .font(DS.title(30))
+            .font(DS.title(28))
+            .tracking(-0.3)
             .foregroundStyle(DS.textPrimary)
     }
 
@@ -114,8 +115,8 @@ struct LedgerView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 11)
-        .frame(width: 190, height: 30)
+        .padding(.horizontal, 12)
+        .frame(width: 190, height: 32)
         .background(DS.tile)
         .clipShape(Capsule())
     }
@@ -296,13 +297,13 @@ struct MonthCalendar: View {
             .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity)
             .frame(height: 50)
-            .background(selected ? DS.accentDark : DS.tile.opacity(hasActivity ? 1 : 0.4))
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(selected ? DS.accentDark : DS.tile.opacity(hasActivity ? 0.85 : 0.35))
+            .clipShape(RoundedRectangle(cornerRadius: DS.radiusControl, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isToday && !selected ? DS.accentText.opacity(0.6) : .clear, lineWidth: 1)
+                RoundedRectangle(cornerRadius: DS.radiusControl, style: .continuous)
+                    .strokeBorder(selected ? DS.accentText.opacity(0.4) : (isToday ? DS.accentText.opacity(0.6) : .clear), lineWidth: 1)
             )
-            .opacity(cell.inMonth ? 1 : 0.4)
+            .opacity(cell.inMonth ? 1 : 0.35)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressOpacityButtonStyle(scale: 0.96))

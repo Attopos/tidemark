@@ -36,7 +36,7 @@ struct LedgerSnapshot {
 
 enum FlowPalette {
     static let expense = Color(hex: 0xD93B86)
-    static let income = Color(light: 0x0F9E6E, dark: 0x3DD9A0)
+    static let income = Color(light: 0x0A875C, dark: 0x3DD9A0)
     private static let expenseRamp = [expense, Color(light: 0xEE8AB2, dark: 0xF08DB5), Color(light: 0xA81F5A, dark: 0xC4276A), Color(light: 0x6A1E45, dark: 0x7A2350)]
     private static let incomeRamp = [income, Color(light: 0x6FCFA8, dark: 0x9BEBC9), Color(light: 0x0B6E4D, dark: 0x1F8A63)]
 
@@ -88,7 +88,7 @@ struct PeriodBar: View {
             }
             arrow("chevron.left") { period = period.shifted(by: -1) }
             Text(title)
-                .font(.system(size: 15, weight: .regular).monospacedDigit())
+                .font(.system(size: 15, weight: .medium).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
                 .lineLimit(1)
                 .fixedSize()
@@ -104,9 +104,9 @@ struct PeriodBar: View {
     private func arrow(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
-                .frame(width: 28, height: 28)
+                .frame(width: 32, height: 32)
                 .background(DS.tile)
                 .clipShape(Circle())
                 .contentShape(Circle())
@@ -172,11 +172,11 @@ struct StatTile: View {
         let _ = amountsHidden
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.system(size: 12.5, weight: .regular).monospacedDigit())
+                .font(.system(size: 12, weight: .regular).monospacedDigit())
                 .foregroundStyle(DS.textSecondary)
                 .lineLimit(1)
             Text(isCount ? "\(NSDecimalNumber(decimal: value).intValue)" : Fmt.money(value, code, showSign: signed))
-                .font(DS.money(17))
+                .font(DS.money(17.5, weight: .semibold))
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -185,7 +185,7 @@ struct StatTile: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.tile)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
     }
 }
 
@@ -199,23 +199,31 @@ struct HeroFigure: View {
     var body: some View {
         let _ = amountsHidden
         Panel {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title)
-                    .font(.system(size: 13, weight: .regular).monospacedDigit())
-                    .foregroundStyle(DS.textSecondary)
-                Text(value.map { Fmt.money($0, code) } ?? Fmt.privacyMask)
-                    .font(DS.money(28))
-                    .foregroundStyle(DS.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .foregroundStyle(DS.textSecondary)
+                    Text(value.map { Fmt.money($0, code) } ?? Fmt.privacyMask)
+                        .font(DS.money(32, weight: .semibold))
+                        .tracking(-0.5)
+                        .foregroundStyle(DS.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                }
+                Hairline()
                 HStack(spacing: 16) {
                     ForEach(details, id: \.0) { label, figure in
-                        HStack(spacing: 5) {
-                            Text(label).foregroundStyle(DS.textTertiary)
-                            Text(figure).foregroundStyle(DS.textSecondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(label)
+                                .font(.system(size: 11.5).monospacedDigit())
+                                .foregroundStyle(DS.textTertiary)
+                            Text(figure)
+                                .font(.system(size: 13.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(DS.textPrimary)
                         }
-                        .font(.system(size: 12.5).monospacedDigit())
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     }
                 }
             }
@@ -598,15 +606,15 @@ struct CategoryPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(CategoryName.label(stat.name))
-                        .font(.system(size: 14, weight: .regular).monospacedDigit())
+                        .font(.system(size: 14, weight: .medium).monospacedDigit())
                         .foregroundStyle(DS.textPrimary)
                         .lineLimit(1)
-                    Text(Fmt.percent(stat.share, decimals: 2, showSign: false))
+                    Text(Fmt.percent(stat.share, decimals: 1, showSign: false))
                         .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(DS.textSecondary)
                     Spacer(minLength: 6)
                     Text(Fmt.money(stat.amount, code))
-                        .font(DS.money(14))
+                        .font(DS.money(14.5))
                         .foregroundStyle(DS.textPrimary)
                         .lineLimit(1)
                         .fixedSize()
@@ -629,13 +637,13 @@ struct CategoryPanel: View {
                 }
             }
             Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .regular).monospacedDigit())
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(DS.textTertiary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(selected ? DS.tile : Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -715,11 +723,11 @@ struct RecordRow: View {
     var body: some View {
         let _ = amountsHidden
         HStack(spacing: 12) {
-            CategoryIcon(name: categoryName, kind: transaction.kind, size: 32)
-            VStack(alignment: .leading, spacing: 2) {
+            CategoryIcon(name: categoryName, kind: transaction.kind, size: TS.rowIcon)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(.system(size: 14, weight: .regular).monospacedDigit())
+                        .font(.system(size: 15, weight: .medium).monospacedDigit())
                         .foregroundStyle(DS.textPrimary)
                         .lineLimit(1)
                     if transaction.claimStatus != .none {
@@ -739,9 +747,9 @@ struct RecordRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: 3) {
                 Text(amountText)
-                    .font(DS.money(14))
+                    .font(DS.money(15, weight: .medium))
                     .foregroundStyle(FlowPalette.amountColor(transaction.kind))
                     .opacity(transaction.excludeFromStats && transaction.canBeExcluded ? 0.45 : 1)
                     .lineLimit(1)
@@ -752,7 +760,7 @@ struct RecordRow: View {
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
     }
 }
@@ -809,7 +817,7 @@ struct RecordList: View {
                         Button(tr("Delete"), role: .destructive) { deleting = transaction }
                     }
                     if index < shown.count - 1 {
-                        Divider().overlay(DS.border.opacity(0.5))
+                        Hairline(inset: 48)
                     }
                 }
                 if transactions.count > limit {
@@ -886,7 +894,7 @@ struct CategoryDetailSheet: View {
                 CategoryIcon(name: selection.name, kind: selection.kind, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(CategoryName.label(selection.name))
-                        .font(.system(size: 18, weight: .medium).monospacedDigit())
+                        .font(.system(size: 18, weight: .semibold).monospacedDigit())
                         .foregroundStyle(DS.textPrimary)
                         .lineLimit(1)
                     Text("\(Fmt.money(total, code)) · \(trf("%d records", inPeriodRaw.count))")
@@ -896,7 +904,7 @@ struct CategoryDetailSheet: View {
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(DS.textPrimary)
                         .frame(width: 34, height: 34)
                         .background(DS.tile)
@@ -963,8 +971,7 @@ struct CategoryDetailSheet: View {
                     }
                     .frame(height: 140)
                     .padding(14)
-                    .background(DS.panel)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                    .surfaceCard(radius: DS.radiusCard)
 
                     if !subcategories.isEmpty {
                         VStack(spacing: 4) {
@@ -979,7 +986,7 @@ struct CategoryDetailSheet: View {
                                     HStack(spacing: 10) {
                                         CategoryIcon(name: stat.name, kind: selection.kind, size: 26)
                                         Text(CategoryName.label(stat.name))
-                                            .font(.system(size: 13.5, weight: active ? .medium : .regular).monospacedDigit())
+                                            .font(.system(size: 13.5, weight: active ? .semibold : .medium).monospacedDigit())
                                             .foregroundStyle(active ? DS.accentText : DS.textPrimary)
                                             .lineLimit(1)
                                         Text(Fmt.percent(stat.share, decimals: 1, showSign: false))
@@ -993,15 +1000,14 @@ struct CategoryDetailSheet: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
                                     .background(active ? DS.accentDark.opacity(0.6) : Color.clear)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
                             }
                         }
                         .padding(10)
-                        .background(DS.panel)
-                        .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                        .surfaceCard(radius: DS.radiusCard)
                     }
 
                     HStack {
@@ -1020,10 +1026,9 @@ struct CategoryDetailSheet: View {
                     VStack(spacing: 0) {
                         RecordList(transactions: inPeriod, showsDate: true, editing: $editing)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 6)
-                    .background(DS.panel)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                    .surfaceCard(radius: DS.radiusCard)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 28)

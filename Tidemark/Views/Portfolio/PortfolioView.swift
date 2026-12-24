@@ -95,14 +95,14 @@ struct PortfolioView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 10) {
                 Text(tr("Portfolio"))
-                    .font(DS.title(compact ? 26 : 30))
+                    .font(DS.title(compact ? 26 : 28))
+                    .tracking(-0.3)
                     .foregroundStyle(DS.textPrimary)
                 Spacer()
                 currencyPicker
                 if !compact {
                     importButton
                 }
-                settingsButton
             }
             if compact {
                 importButton
@@ -122,21 +122,6 @@ struct PortfolioView: View {
     private var importButton: some View {
         Button(tr("Import screenshot")) { app.ocrImportPresented = true }
             .buttonStyle(AccentButtonStyle())
-    }
-
-    private var settingsButton: some View {
-        Button { app.section = .settings } label: {
-            Image(systemName: "gearshape")
-                .font(.system(size: 14, weight: .regular).monospacedDigit())
-                .foregroundStyle(DS.textSecondary)
-                .frame(width: 31, height: 31)
-                .background(DS.bgElevated)
-                .clipShape(Circle())
-                .overlay(Circle().strokeBorder(DS.border, lineWidth: 1))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(tr("Settings"))
     }
 
     private var emptyState: some View {
@@ -234,7 +219,8 @@ struct PortfolioView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(Fmt.money(total, app.baseCurrency))
-                        .font(DS.money(40))
+                        .font(DS.money(40, weight: .semibold))
+                        .tracking(-0.8)
                         .foregroundStyle(DS.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
@@ -250,7 +236,7 @@ struct PortfolioView: View {
                 }
                 SegmentBar(segments: groups.filter { $0.baseValue > 0 }.map {
                     .init(id: $0.id, fraction: total > 0 ? ($0.baseValue / total).doubleValue : 0,
-                          color: $0.exposure.color)
+                          color: $0.exposure.markColor)
                 })
                 HStack(spacing: 18) {
                     ForEach(familyShares, id: \.family) { item in
@@ -279,24 +265,40 @@ struct PortfolioView: View {
         var body: some View {
             let _ = amountsHidden
             VStack(alignment: .leading, spacing: 0) {
-                Text(group.exposure.displayName)
-                    .font(TS.title)
-                    .foregroundStyle(group.exposure.ink)
-                    .lineLimit(2)
-                Spacer(minLength: 16)
-                Text("\(tr("Share")) \(Fmt.percent(share, showSign: false))")
-                    .font(TS.caption)
-                    .foregroundStyle(group.exposure.ink.opacity(0.65))
+                HStack(alignment: .center, spacing: 7) {
+                    Circle()
+                        .fill(group.exposure.markColor)
+                        .frame(width: 8, height: 8)
+                    Text(group.exposure.displayName)
+                        .font(TS.title)
+                        .foregroundStyle(DS.textPrimary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 14)
                 Text(Fmt.money(group.baseValue, baseCurrency))
                     .font(TS.figure)
-                    .foregroundStyle(group.exposure.ink)
+                    .foregroundStyle(DS.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                HStack(spacing: 8) {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(DS.tile)
+                            Capsule().fill(group.exposure.markColor)
+                                .frame(width: max(4, geo.size.width * min(1, max(0, share))))
+                        }
+                    }
+                    .frame(height: 3.5)
+                    Text(Fmt.percent(share, showSign: false))
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(DS.textSecondary)
+                        .fixedSize()
+                }
+                .padding(.top, 8)
             }
-            .padding(TS.cardPadding + 1.5)
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
-            .background(group.exposure.color)
-            .clipShape(RoundedRectangle(cornerRadius: DS.tileRadius, style: .continuous))
+            .padding(TS.cardPadding)
+            .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
+            .surfaceCard(radius: DS.radiusCard)
         }
     }
 
@@ -304,28 +306,25 @@ struct PortfolioView: View {
     private let shareWidth: CGFloat = 146
 
     private func holdingsCard(compact: Bool) -> some View {
-        Panel(title: tr("Holdings"), icon: "list.bullet") {
-            EmptyView()
-        } content: {
-            VStack(spacing: 12) {
-                HStack(spacing: 14) {
-                    columnHeader(tr("Asset"), width: nil, alignment: .leading)
-                    columnHeader(tr("Value"), width: valueWidth, alignment: .trailing)
-                    columnHeader(tr("Share"), width: shareWidth, alignment: .trailing)
-                }
-                .padding(.horizontal, 16)
-                ForEach(groups) { group in
-                    ExposureBlock(group: group,
-                                  share: total > 0 ? (group.baseValue / total).doubleValue : 0,
-                                  total: total,
-                                  baseCurrency: app.baseCurrency,
-                                  valueWidth: valueWidth,
-                                  shareWidth: shareWidth,
-                                  renamingID: $renamingID,
-                                  onRename: { row, newName in rename(row, to: newName) },
-                                  menu: { rowMenu($0) })
-                        .id(group.id)
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                columnHeader(tr("Holdings"), width: nil, alignment: .leading)
+                columnHeader(tr("Value"), width: valueWidth, alignment: .trailing)
+                columnHeader(tr("Share"), width: shareWidth, alignment: .trailing)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            ForEach(groups) { group in
+                ExposureBlock(group: group,
+                              share: total > 0 ? (group.baseValue / total).doubleValue : 0,
+                              total: total,
+                              baseCurrency: app.baseCurrency,
+                              valueWidth: valueWidth,
+                              shareWidth: shareWidth,
+                              renamingID: $renamingID,
+                              onRename: { row, newName in rename(row, to: newName) },
+                              menu: { rowMenu($0) })
+                    .id(group.id)
             }
         }
     }
@@ -390,22 +389,24 @@ struct PortfolioView: View {
         var body: some View {
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
-                    HStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    HStack(spacing: 9) {
+                        Circle()
                             .fill(group.exposure.markColor)
-                            .frame(width: 12, height: 12)
+                            .frame(width: 9, height: 9)
                         Text(group.exposure.displayName)
-                            .font(DS.title(16))
+                            .font(DS.sectionTitle)
                             .foregroundStyle(DS.textPrimary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    Text(Fmt.percent(share, showSign: false))
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .foregroundStyle(DS.textSecondary)
+                }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 11)
+                .padding(.vertical, 12)
 
                 ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
-                    Rectangle().fill(DS.border.opacity(index == 0 ? 0.9 : 0.5)).frame(height: 1)
-                        .padding(.leading, index == 0 ? 0 : 60)
+                    Hairline(inset: index == 0 ? 0 : 60)
                     HoldingLine(row: row,
                                 share: total > 0 && row.nativeValue != nil ? (row.baseValue / total).doubleValue : nil,
                                 color: group.exposure.markColor,
@@ -422,8 +423,7 @@ struct PortfolioView: View {
                         .contextMenu { menu(row) }
                 }
             }
-            .background(DS.tile.opacity(0.55))
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .surfaceCard(radius: DS.radiusCard)
         }
     }
 
@@ -443,7 +443,7 @@ struct PortfolioView: View {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if let share {
-                    RoundedRectangle(cornerRadius: 1.5).fill(DS.panel)
+                    RoundedRectangle(cornerRadius: 1.5).fill(DS.tile)
                         .frame(width: barWidth, height: 6)
                         .overlay(alignment: .leading) {
                             RoundedRectangle(cornerRadius: 1.5).fill(color)
@@ -494,7 +494,7 @@ struct PortfolioView: View {
                             .foregroundStyle(DS.textPrimary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(DS.panel)
+                            .background(DS.tile)
                             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DS.accent, lineWidth: 1))
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                             .focused($focused)
@@ -594,7 +594,7 @@ struct BalanceSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Text(tr("Update balance"))
-                    .font(.system(size: 17, weight: .medium).monospacedDigit())
+                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
                 Spacer()
                 Button(tr("Save")) { save() }
@@ -615,7 +615,7 @@ struct BalanceSheet: View {
                     TextField("0.00", text: $amountText)
                         .textFieldStyle(.plain)
                         .amountKeyboard()
-                        .font(DS.money(18))
+                        .font(DS.money(18, weight: .semibold))
                         .foregroundStyle(DS.textPrimary)
                         .multilineTextAlignment(.trailing)
                         .focused($amountFocused)
@@ -623,15 +623,14 @@ struct BalanceSheet: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 52)
-                Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 16)
+                Hairline(inset: 16)
                 DatePicker(tr("Valuation date"), selection: $date, displayedComponents: .date)
                     .font(.system(size: 15.5).monospacedDigit())
                     .tint(DS.accentText)
                     .padding(.horizontal, 16)
                     .frame(height: 52)
             }
-            .background(DS.panel)
-            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+            .surfaceCard(radius: DS.radiusCard)
             Spacer(minLength: 0)
         }
         #if os(macOS)

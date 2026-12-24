@@ -8,7 +8,7 @@ struct PageTitle<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     #if os(iOS)
-    static var size: CGFloat { 34 }
+    static var size: CGFloat { 32 }
     static var pageTop: CGFloat { 0 }
     #else
     static var pageTop: CGFloat { 8 }
@@ -18,20 +18,22 @@ struct PageTitle<Trailing: View>: View {
         HStack(spacing: 10) {
             Text(title)
                 #if os(iOS)
-                .font(.system(size: Self.size, weight: .medium).monospacedDigit())
-                .padding(.leading, -TextMetrics.leftBearing(of: title, size: Self.size, weight: .medium))
+                .font(.system(size: Self.size, weight: .semibold).monospacedDigit())
+                .tracking(-0.4)
+                .padding(.leading, -TextMetrics.leftBearing(of: title, size: Self.size, weight: .semibold))
                 #else
-                .font(DS.title(30))
+                .font(DS.title(28))
+                .tracking(-0.3)
                 #endif
                 .foregroundStyle(DS.textPrimary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.75)
             Spacer(minLength: 8)
             trailing
         }
         #if os(iOS)
-        .frame(height: TextMetrics.lineHeight(size: Self.size, weight: .medium))
-        .padding(.top, DS.phoneTopMargin - TextMetrics.capInset(size: Self.size, weight: .medium))
+        .frame(height: TextMetrics.lineHeight(size: Self.size, weight: .semibold))
+        .padding(.top, DS.phoneTopMargin - TextMetrics.capInset(size: Self.size, weight: .semibold))
         #endif
     }
 }
@@ -71,7 +73,7 @@ extension PageTitle where Trailing == EmptyView {
 
 struct RoundIconButton: View {
     let symbol: String
-    var size: CGFloat = 40
+    var size: CGFloat = 34
     var active = false
     let action: () -> Void
 
@@ -81,7 +83,7 @@ struct RoundIconButton: View {
             action()
         } label: {
             RoundIcon(symbol: symbol, size: size, active: active)
-                .frame(minWidth: max(size, 32), minHeight: max(size, 36))
+                .frame(minWidth: max(size, 34), minHeight: max(size, 36))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressOpacityButtonStyle())
@@ -90,12 +92,12 @@ struct RoundIconButton: View {
 
 struct RoundIcon: View {
     let symbol: String
-    var size: CGFloat = 40
+    var size: CGFloat = 34
     var active = false
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.4, weight: .medium).monospacedDigit())
+            .font(.system(size: size * 0.42, weight: .semibold).monospacedDigit())
             .foregroundStyle(active ? DS.ink : DS.textPrimary)
             .frame(width: size, height: size)
             .background(active ? DS.accent : DS.tile)

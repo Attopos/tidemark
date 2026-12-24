@@ -62,8 +62,7 @@ struct PresetsView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(DS.panel)
-                .clipShape(Capsule())
+                .surfaceCard(radius: 18)
                 .transition(.opacity)
             }
             if presets.isEmpty {
@@ -85,19 +84,18 @@ struct PresetsView: View {
                             if !group.isEmpty {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(type.title)
-                                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                                        .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
                                         .foregroundStyle(DS.textSecondary)
                                         .padding(.leading, 4)
                                     VStack(spacing: 0) {
                                         ForEach(Array(group.enumerated()), id: \.element.id) { index, item in
                                             row(item, type: type)
                                             if index < group.count - 1 {
-                                                Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 58)
+                                                Hairline(inset: 60)
                                             }
                                         }
                                     }
-                                    .background(DS.panel)
-                                    .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+                                    .surfaceCard(radius: DS.radiusCard)
                                 }
                             }
                         }
@@ -368,7 +366,7 @@ struct PresetEditor: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Text(preset == nil ? tr("New") + " · " + type.title : type.title)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(DS.textPrimary)
                     .lineLimit(1)
                 Spacer()
@@ -445,8 +443,7 @@ struct PresetEditor: View {
                             .tint(DS.textSecondary)
                         }
                     }
-                    .background(DS.panel)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                    .surfaceCard(radius: DS.radiusCard)
 
                     VStack(spacing: 0) {
                         if isFlow {
@@ -490,8 +487,7 @@ struct PresetEditor: View {
                                 .focused($focusedField, equals: .note)
                         }
                     }
-                    .background(DS.panel)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                    .surfaceCard(radius: DS.radiusCard)
 
                     if type != .template {
                         VStack(spacing: 0) {
@@ -534,8 +530,7 @@ struct PresetEditor: View {
                                 }
                             }
                         }
-                        .background(DS.panel)
-                        .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                        .surfaceCard(radius: DS.radiusCard)
 
                         Text(tr("Records are added on each due date, including dates already past. Deleting one does not bring it back."))
                             .font(.system(size: 12.5).monospacedDigit())
@@ -550,13 +545,18 @@ struct PresetEditor: View {
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "trash").font(.system(size: 15, weight: .medium))
-                                Text(tr("Delete")).font(.system(size: 16, weight: .medium))
+                                Text(tr("Delete")).font(.system(size: 15.5, weight: .semibold).monospacedDigit())
                             }
-                            .foregroundStyle(FlowPalette.expense)
+                            .foregroundStyle(DS.accentText)
                             .frame(maxWidth: .infinity)
                             .frame(height: 52)
-                            .background(DS.panel)
-                            .clipShape(RoundedRectangle(cornerRadius: DS.panelRadius, style: .continuous))
+                            .background(FlowPalette.expense.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous)
+                                    .strokeBorder(FlowPalette.expense.opacity(0.24), lineWidth: 0.5)
+                            )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
                         .confirmationDialog(trf("Delete “%@”?", preset.name),
@@ -625,7 +625,7 @@ struct PresetEditor: View {
     }
 
     private var divider: some View {
-        Divider().overlay(DS.border.opacity(0.5)).padding(.leading, 18)
+        Hairline(inset: 18)
     }
 
     private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

@@ -93,14 +93,14 @@ struct CategoryIcon: View {
     var body: some View {
         let parts = CategoryName.split(name)
         ZStack {
-            Circle().fill(DS.bgElevated)
+            Circle().fill(DS.tile)
             if let symbol = CategoryName.displaySymbol(for: name) ?? (kind.isConsumptionFlow ? nil : kind.icon) {
                 Image(systemName: symbol)
-                    .font(.system(size: size * 0.4, weight: .regular).monospacedDigit())
+                    .font(.system(size: size * 0.42, weight: .medium).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
             } else {
                 Text(String(parts.label.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.42, weight: .medium).monospacedDigit())
+                    .font(.system(size: size * 0.42, weight: .semibold).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
             }
         }
