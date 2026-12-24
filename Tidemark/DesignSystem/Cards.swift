@@ -13,9 +13,9 @@ struct PhoneCard<Accessory: View, Content: View>: View {
             HStack(spacing: 7.5) {
                 Image(systemName: icon)
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(DS.ink)
-                    .frame(width: 20, height: 20)
-                    .background(DS.accent)
+                    .foregroundStyle(DS.accentText)
+                    .frame(width: 22, height: 22)
+                    .background(DS.accentDark)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 Text(title)
                     .font(TS.cardTitle)
@@ -46,35 +46,44 @@ extension PhoneCard where Accessory == EmptyView {
 
 struct PhoneChip: View {
     let text: String
+    var symbol: String? = "arrow.left.arrow.right"
+    var active = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 2) {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            HStack(spacing: 3) {
                 Text(text)
-                Image(systemName: "arrow.left.arrow.right").font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                }
             }
-            .font(.system(size: 11, weight: .regular).monospacedDigit())
-            .foregroundStyle(DS.textSecondary)
+            .font(.system(size: 11.5, weight: .regular).monospacedDigit())
+            .foregroundStyle(active ? DS.accentText : DS.textSecondary)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4.5)
-            .background(DS.tile)
+            .padding(.horizontal, 9)
+            .frame(minHeight: 28)
+            .background(active ? DS.accentDark : DS.tile)
             .clipShape(Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle())
     }
 }
 
 struct HeroCard<Figures: View>: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let label: String
     var labelColor: Color = DS.textSecondary
     let value: String
     @ViewBuilder var figures: Figures
 
     var body: some View {
+        let _ = amountsHidden
         VStack(alignment: .leading, spacing: 8) {
             AmountsLabel(title: label, color: labelColor)
             Text(value)

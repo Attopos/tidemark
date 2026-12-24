@@ -176,3 +176,9 @@
 
 - 录入页齿轮与 ⌃ 展开按钮原本都指向旧全量表单 TransactionEditor，与 QuickEntryView + 账单详情逐项编辑重复；小票拍照/选图 OCR（ReceiptReader）与详情页空白 Image 行也一并删除，同步清理未使用的 ChartComponents。
 - 录入页每个一级与二级分类通过长按（Mac 右键）弹出「Modify」直接打开 CategoryEditor 改名和换图标，不增加额外常驻按钮，改完同步更新当前选中项和 EntryStats 缓存。
+
+## 2026-12-24 全面体验重构：键盘互斥、响应式隐藏金额、统一欠款口径与交互图表
+
+- iOS `EntryPad` 在聚焦备注输入框时收起自定义数字键盘，让金额与备注卡贴合系统键盘上方，避免双键盘堆叠挤压分类网格；所有编辑场景的输入金额绕过隐私遮罩，防止隐藏金额模式下盲打。
+- 去掉根视图 `.id` 里的 `amountsHidden`，改由 `@Environment(\.amountsHidden)` 局部刷新，切换小眼睛不再销毁标签页状态与滚动位置；iOS 账本页独立使用 `ledgerPeriod`，不再被分析页的全时段/自定义区间破坏。
+- 信用与借入账户在列表、详情和对账页统一按正数「欠款」展示与输入，消除对账误把欠款翻成正资产的风险；iOS 账户详情改用独立 `AccountDetailSheet` 解决同级 sheet 冲突，净资产趋势图去掉 `yStart: 0` 修复当月被压平。

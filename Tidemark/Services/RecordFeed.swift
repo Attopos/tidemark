@@ -21,12 +21,17 @@ final class ModelFeed<Model: PersistentModel> {
                 MainActor.assumeIsolated { self?.changed() }
             }
         }
+        if stale && isVisible() {
+            stale = false
+            cache = nil
+        }
         if cache == nil { cache = (try? context.fetch(FetchDescriptor<Model>(sortBy: sort))) ?? [] }
         guard let cache else { return [] }
         return stale ? cache.filter { !$0.isDeleted && $0.modelContext != nil } : cache
     }
 
     var stamp: Int { version }
+    var isStale: Bool { stale }
 
     func becameVisible() {
         if stale { refresh() }
@@ -58,6 +63,10 @@ final class LedgerFeeds {
     private var memoValue: Any?
 
     func derived<Key: Hashable, Value>(_ key: Key, _ make: () -> Value) -> Value {
+        if records.isStale || accounts.isStale || rates.isStale {
+            memoKey = nil
+            memoValue = nil
+        }
         let full = AnyHashable([AnyHashable(records.stamp), AnyHashable(accounts.stamp), AnyHashable(rates.stamp),
                                 AnyHashable(key)])
         if memoKey == full, let value = memoValue as? Value { return value }

@@ -175,7 +175,7 @@ struct SetupLink<Destination: View>: View {
                     .foregroundStyle(DS.textTertiary)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressButtonStyle())
     }
 }
 
@@ -196,7 +196,10 @@ struct SetupChoice: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
             SetupRowLabel(title: title) {
                 if selected {
                     Image(systemName: "checkmark")
@@ -205,17 +208,18 @@ struct SetupChoice: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressButtonStyle())
     }
 }
 
 struct SetupNote: View {
     let text: String
+    var color: Color = DS.textSecondary
 
     var body: some View {
         Text(text)
             .font(DS.caption)
-            .foregroundStyle(DS.textSecondary)
+            .foregroundStyle(color)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
     }
@@ -265,14 +269,19 @@ struct BackupSettingsView: View {
     @Environment(\.modelContext) private var context
     @State private var file: URL?
     @State private var restoring = false
+    @State private var importError: String?
 
     var body: some View {
         SetupPage(title: tr("Data Backup")) {
             SetupCard {
-                Button { app.backUp(context) } label: {
+                Button {
+                    Haptics.light()
+                    file = nil
+                    app.backUp(context)
+                } label: {
                     SetupRowLabel(icon: "arrow.clockwise", color: .mint, title: tr("Back up now")) { EmptyView() }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RowPressButtonStyle())
                 SetupDivider()
                 if let file {
                     ShareLink(item: file) {
@@ -280,29 +289,44 @@ struct BackupSettingsView: View {
                             Text(file.lastPathComponent).font(DS.caption).foregroundStyle(DS.textTertiary).lineLimit(1)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RowPressButtonStyle())
                 } else {
-                    Button { file = app.backupFile(context) } label: {
+                    Button {
+                        Haptics.light()
+                        file = app.backupFile(context)
+                    } label: {
                         SetupRowLabel(icon: "doc.badge.arrow.up", color: .orange, title: tr("Export backup")) { EmptyView() }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RowPressButtonStyle())
                 }
                 SetupDivider()
-                Button { restoring = true } label: {
+                Button {
+                    Haptics.light()
+                    restoring = true
+                } label: {
                     SetupRowLabel(icon: "clock.arrow.circlepath", color: .indigo, title: tr("Restore from backup…")) {
                         EmptyView()
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RowPressButtonStyle())
             }
-            if let message = app.backupMessage {
-                SetupNote(text: message)
+            if let importError {
+                SetupNote(text: importError, color: DS.warning)
+            } else if let message = app.backupMessage {
+                SetupNote(text: message, color: app.backupFailed ? DS.warning : DS.textSecondary)
             } else if let last = app.lastBackup {
                 SetupNote(text: "\(tr("Last backup")) \(Fmt.relative(last))")
             }
         }
         .fileImporter(isPresented: $restoring, allowedContentTypes: [.json]) { result in
-            if case .success(let url) = result { app.restoreBackup(from: url, into: context) }
+            switch result {
+            case .success(let url):
+                importError = nil
+                file = nil
+                app.restoreBackup(from: url, into: context)
+            case .failure(let failure):
+                importError = failure.localizedDescription
+            }
         }
     }
 }
@@ -320,7 +344,7 @@ struct CloudSyncSettingsView: View {
                 if let last = sync?.lastActivity {
                     SetupDivider(inset: 18)
                     SetupRowLabel(title: tr("Last synced")) {
-                        Text(Fmt.dateTime.string(from: last)).font(DS.caption).foregroundStyle(DS.textSecondary)
+                        Text(Fmt.localizedDateTime(last)).font(DS.caption).foregroundStyle(DS.textSecondary)
                     }
                 }
                 if let sync {
@@ -328,20 +352,13 @@ struct CloudSyncSettingsView: View {
                     SetupRowLabel(title: tr("Sent / received")) {
                         Text("↑\(sync.sentCount) ↓\(sync.receivedCount)").font(DS.caption).foregroundStyle(DS.textSecondary)
                     }
-                    SetupDivider(inset: 18)
-                    Button { sync.fetchNow() } label: {
-                        SetupRowLabel(title: tr("Sync now")) {
-                            Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(DS.accentText)
-                        }
-                    }
-                    .buttonStyle(.plain)
                 }
             }
             if let storageError {
-                SetupNote(text: storageError)
+                SetupNote(text: storageError, color: DS.warning)
             }
             if sync?.portfolioBlocked == true {
-                SetupNote(text: tr("Portfolio sync is waiting for the iCloud schema."))
+                SetupNote(text: tr("Portfolio sync is waiting for the iCloud schema."), color: DS.warning)
             }
         }
     }
@@ -394,7 +411,7 @@ struct LedgerImportReview: View {
     @State private var result: LedgerExportImporter.Stats?
     @State private var error: String?
 
-    static func read(_ url: URL) throws -> LedgerExportImporter.Parsed {
+    nonisolated static func read(_ url: URL) throws -> LedgerExportImporter.Parsed {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var coordinated: Data?
@@ -444,15 +461,11 @@ struct LedgerImportReview: View {
                                 row(tr("Not in this file"), preview.notInFile)
                             }
                         }
-                        if preview.updated > 0 {
-                        }
-                        if preview.notInFile > 0 {
-                        }
                     } else if error == nil {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                     }
                     if let error {
-                        SetupNote(text: error)
+                        SetupNote(text: error, color: DS.warning)
                     }
                 }
                 .padding(.horizontal, DS.phoneMargin)
@@ -473,7 +486,7 @@ struct LedgerImportReview: View {
                 }
             }
         }
-        .task { load() }
+        .task { await load() }
     }
 
     private func row(_ title: String, _ count: Int) -> some View {
@@ -482,9 +495,10 @@ struct LedgerImportReview: View {
         }
     }
 
-    private func load() {
+    private func load() async {
+        let targetURL = url
         do {
-            let parsed = try Self.read(url)
+            let parsed = try await Task.detached(priority: .userInitiated) { try Self.read(targetURL) }.value
             self.parsed = parsed
             preview = try LedgerExportImporter.preview(parsed, in: context)
         } catch {
@@ -496,6 +510,9 @@ struct LedgerImportReview: View {
         guard let parsed else { return }
         do {
             result = try LedgerExportImporter.commit(parsed, fileName: url.lastPathComponent, into: context)
+            Haptics.success()
+            let container = context.container
+            Task { _ = await EntryStats.refresh(container) }
         } catch {
             context.rollback()
             self.error = error.localizedDescription
@@ -533,19 +550,23 @@ struct ExportDataView: View {
                     }
                     .buttonStyle(.plain)
                 } else {
-                    Button { export() } label: {
+                    Button {
+                        Haptics.light()
+                        export()
+                    } label: {
                         SetupRowLabel(icon: "doc.badge.arrow.up", color: .orange, title: tr("Create export file")) {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 14, weight: .regular).monospacedDigit())
                                 .foregroundStyle(DS.textTertiary)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RowPressButtonStyle())
                     .disabled(count == 0)
+                    .opacity(count == 0 ? 0.45 : 1)
                 }
             }
             if let error {
-                SetupNote(text: error)
+                SetupNote(text: error, color: DS.warning)
             }
         }
     }
@@ -603,8 +624,8 @@ struct DefaultAccountView: View {
     @Query(sort: \Account.createdAt) private var allAccounts: [Account]
     let kind: TransactionKind
 
-    private var choices: [UUID?] {
-        [nil] + allAccounts.filter { $0.isLedgerAccount && !$0.isArchived }.map(\.id)
+    private var accounts: [Account] {
+        allAccounts.filter { $0.isLedgerAccount && !$0.isArchived }
     }
 
     private var selection: UUID? {
@@ -613,9 +634,35 @@ struct DefaultAccountView: View {
 
     var body: some View {
         SetupPage(title: kind == .income ? tr("Default income account") : tr("Default expense account")) {
-            SetupChoices(options: choices, selection: selection,
-                         title: { id in id.flatMap { id in allAccounts.first { $0.id == id }?.name } ?? tr("Last used") }) { id in
-                if kind == .income { app.defaultIncomeAccountID = id } else { app.defaultExpenseAccountID = id }
+            SetupCard {
+                SetupChoice(title: tr("Last used"), selected: selection == nil) {
+                    if kind == .income { app.defaultIncomeAccountID = nil } else { app.defaultExpenseAccountID = nil }
+                }
+                ForEach(accounts) { account in
+                    SetupDivider(inset: 56)
+                    Button {
+                        Haptics.selection()
+                        if kind == .income { app.defaultIncomeAccountID = account.id }
+                        else { app.defaultExpenseAccountID = account.id }
+                    } label: {
+                        HStack(spacing: 12) {
+                            AccountIcon(account: account, size: 28)
+                            Text(account.name)
+                                .font(.system(size: 17).monospacedDigit())
+                                .foregroundStyle(DS.textPrimary)
+                            Spacer(minLength: 8)
+                            if selection == account.id {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .regular).monospacedDigit())
+                                    .foregroundStyle(DS.accentText)
+                            }
+                        }
+                        .frame(minHeight: 56)
+                        .padding(.horizontal, 18)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressButtonStyle())
+                }
             }
         }
     }

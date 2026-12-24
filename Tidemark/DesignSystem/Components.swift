@@ -1,17 +1,7 @@
 import SwiftUI
 
-struct SectionLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text.uppercased())
-            .font(DS.label)
-            .tracking(1.4)
-            .foregroundStyle(DS.textSecondary)
-    }
-}
-
 struct MoneyText: View {
+    @Environment(\.amountsHidden) private var amountsHidden
     let amount: Decimal
     let code: String
     var font: Font = DS.moneyMedium
@@ -33,173 +23,76 @@ struct MoneyText: View {
     }
 
     var body: some View {
+        let _ = amountsHidden
         Text(compact ? Fmt.moneyCompact(amount, code) : Fmt.money(amount, code, showSign: showSign, wholeDigits: wholeDigits))
             .font(font)
             .foregroundStyle(color)
     }
 }
 
-struct Card<Content: View>: View {
-    var title: String?
-    var subtitle: String?
-    var minHeight: CGFloat?
-    var fillHeight = false
-    @ViewBuilder var content: Content
-
-    init(title: String? = nil, subtitle: String? = nil, minHeight: CGFloat? = nil,
-         fillHeight: Bool = false, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.subtitle = subtitle
-        self.minHeight = minHeight
-        self.fillHeight = fillHeight
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if title != nil || subtitle != nil {
-                VStack(alignment: .leading, spacing: 3) {
-                    if let title { SectionLabel(title) }
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(DS.caption)
-                            .foregroundStyle(DS.textTertiary)
-                    }
-                }
-            }
-            content
-        }
-        .padding(DS.cardPadding)
-        .frame(maxWidth: .infinity, minHeight: minHeight,
-               maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
-        .cardSurface()
-    }
-}
-
 struct AccentButtonStyle: ButtonStyle {
     var prominent = true
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .regular).monospacedDigit())
+            .font(.system(size: 15, weight: .medium).monospacedDigit())
             .lineLimit(1)
             .foregroundStyle(prominent ? DS.heroInk : DS.accentText)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 8)
             .background(prominent ? DS.accent : DS.accentDark)
             .clipShape(Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
+            .opacity(!isEnabled ? 0.42 : (configuration.isPressed ? 0.75 : 1))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 struct GhostButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 15, weight: .regular).monospacedDigit())
             .lineLimit(1)
             .foregroundStyle(DS.textPrimary)
-            .padding(.horizontal, 13)
-            .padding(.vertical, 6.5)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7.5)
             .background(DS.bgElevated)
             .clipShape(Capsule())
             .overlay(Capsule().strokeBorder(DS.border, lineWidth: 1))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .opacity(!isEnabled ? 0.42 : (configuration.isPressed ? 0.72 : 1))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
-struct FreshnessLabel: View {
-    let date: Date?
-    var staleAfterDays: Double = 7
-    var body: some View {
-        if let date {
-            let stale = Date().timeIntervalSince(date) > staleAfterDays * 86_400
-            HStack(spacing: 4) {
-                Image(systemName: stale ? "clock.badge.exclamationmark" : "clock")
-                    .font(.system(size: 11.5).monospacedDigit())
-                Text("\(tr("Updated")) \(Fmt.relative(date))")
-                    .font(DS.caption)
-            }
-            .foregroundStyle(stale ? DS.warning : DS.textTertiary)
-        } else {
-            Text(tr("Never updated"))
-                .font(DS.caption)
-                .foregroundStyle(DS.warning)
-        }
-    }
-}
+struct PressOpacityButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.96
+    @Environment(\.isEnabled) private var isEnabled
 
-struct EmptyStateView: View {
-    let icon: String
-    let title: String
-    let message: String
-    var actions: [(label: String, prominent: Bool, action: () -> Void)] = []
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 36, weight: .light).monospacedDigit())
-                .foregroundStyle(DS.textTertiary)
-            Text(title)
-                .font(.system(size: 19, weight: .regular).monospacedDigit())
-                .foregroundStyle(DS.textPrimary)
-            Text(message)
-                .font(DS.body)
-                .foregroundStyle(DS.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-            if !actions.isEmpty {
-                HStack(spacing: 10) {
-                    ForEach(Array(actions.enumerated()), id: \.offset) { _, item in
-                        Button(item.label, action: item.action)
-                            .buttonStyle(item.prominent ? AnyButtonStyle(AccentButtonStyle()) : AnyButtonStyle(GhostButtonStyle()))
-                    }
-                }
-                .padding(.top, 4)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 320)
-        .padding(32)
-    }
-}
-
-struct AnyButtonStyle: ButtonStyle {
-    private let _makeBody: (Configuration) -> AnyView
-    init<S: ButtonStyle>(_ style: S) {
-        _makeBody = { AnyView(style.makeBody(configuration: $0)) }
-    }
     func makeBody(configuration: Configuration) -> some View {
-        _makeBody(configuration)
+        configuration.label
+            .opacity(!isEnabled ? 0.4 : (configuration.isPressed ? 0.65 : 1))
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
-struct LegendRow: View {
-    let color: Color
-    let label: String
-    var value: String?
-    var share: String?
-    var dimmed = false
+struct RowPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? DS.tile.opacity(0.65) : Color.clear)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
 
-    var body: some View {
-        HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 2.5)
-                .fill(color)
-                .frame(width: 9, height: 9)
-            Text(label)
-                .font(DS.body)
-                .foregroundStyle(DS.textPrimary)
-                .lineLimit(1)
-            Spacer()
-            if let share {
-                Text(share)
-                    .font(DS.moneySmall)
-                    .foregroundStyle(DS.textTertiary)
-            }
-            if let value {
-                Text(value)
-                    .font(DS.moneySmall)
-                    .foregroundStyle(DS.textSecondary)
-            }
-        }
-        .opacity(dimmed ? 0.4 : 1)
+struct ShakeEffect: GeometryEffect {
+    var animatableData: CGFloat
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: sin(animatableData * .pi * 4) * 7, y: 0))
     }
 }
 
@@ -271,6 +164,14 @@ extension View {
 }
 
 extension View {
+    func integerKeyboard() -> some View {
+        #if os(iOS)
+        keyboardType(.numberPad)
+        #else
+        self
+        #endif
+    }
+
     func amountKeyboard() -> some View {
         #if os(iOS)
         keyboardType(.decimalPad)
@@ -308,14 +209,17 @@ struct AmountsEye: View {
     var size: CGFloat = 15
 
     var body: some View {
-        Button { app.amountsHidden.toggle() } label: {
+        Button {
+            Haptics.light()
+            app.amountsHidden.toggle()
+        } label: {
             Image(systemName: app.amountsHidden ? "eye.slash" : "eye")
                 .font(.system(size: size, weight: .regular))
                 .foregroundStyle(DS.textSecondary)
-                .frame(width: 28, height: 24)
+                .frame(width: 34, height: 28)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle())
         .accessibilityLabel(app.amountsHidden ? tr("Show amounts") : tr("Hide amounts"))
     }
 }
@@ -324,7 +228,10 @@ struct AmountsToggle: View {
     @Binding var hidden: Bool
 
     var body: some View {
-        Button { hidden.toggle() } label: {
+        Button {
+            Haptics.light()
+            hidden.toggle()
+        } label: {
             Image(systemName: hidden ? "eye.slash" : "eye")
                 .font(.system(size: 13, weight: .regular).monospacedDigit())
                 .foregroundStyle(DS.textSecondary)
@@ -333,7 +240,7 @@ struct AmountsToggle: View {
                 .clipShape(Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle())
         .help(hidden ? tr("Show amounts") : tr("Hide amounts"))
     }
 }
@@ -342,7 +249,10 @@ struct FloatingAddButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
             Image(systemName: "plus")
                 .font(.system(size: 26, weight: .medium).monospacedDigit())
                 .foregroundStyle(DS.ink)
@@ -352,7 +262,7 @@ struct FloatingAddButton: View {
                 .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressOpacityButtonStyle(scale: 0.92))
         .accessibilityLabel(tr("Add record"))
         .help(tr("Add record"))
     }

@@ -54,7 +54,7 @@ extension NSColor {
 enum DS {
     static let bgPrimary    = Color(light: 0xF6F5F7, dark: 0x0E0D10)
     static let bgSecondary  = Color(light: 0xFFFFFF, dark: 0x18161B)
-    static let bgElevated   = Color(light: 0xFFFFFF, dark: 0x221F26)
+    static let bgElevated   = Color(light: 0xECEAEE, dark: 0x221F26)
 
     static let accent       = Color(hex: 0xD93B86)
     static let selection    = Color(light: 0xFFFFFF, dark: 0x3A3740)
@@ -70,7 +70,7 @@ enum DS {
     static let finBlue      = Color(light: 0x5E5A64, dark: 0xB5B1BB)
     static let positive     = Color(light: 0x0F9E6E, dark: 0x3DD9A0)
     static let negative     = Color(hex: 0xD93B86)
-    static let warning      = Color(light: 0x5E5A64, dark: 0xC9C5CF)
+    static let warning      = Color(light: 0xC47F00, dark: 0xF5B83D)
 
     static let categorical: [Color] = [
         Color(hex: 0xD93B86), Color(hex: 0xC9C5CF), Color(hex: 0xC4276A),
@@ -82,11 +82,6 @@ enum DS {
         index >= 0 && index < categorical.count ? categorical[index] : categoricalOther
     }
 
-    static let heroGradient = LinearGradient(
-        colors: [Color(hex: 0xE8649A), Color(hex: 0xD93B86), Color(hex: 0xCC3A72)],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
     static let heroInk = Color(hex: 0x141217)
     static let heroInkSecondary = Color(hex: 0x141217).opacity(0.62)
 
@@ -114,22 +109,46 @@ enum DS {
     static let moneyTable = money(15)
 }
 
-struct CardBackground: ViewModifier {
-    var elevated: Bool = false
-    func body(content: Content) -> some View {
-        content
-            .background(elevated ? DS.bgElevated : DS.bgSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
-                    .strokeBorder(DS.border, lineWidth: 1)
-            )
+enum Haptics {
+    @MainActor static func light() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        #endif
+    }
+
+    @MainActor static func medium() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        #endif
+    }
+
+    @MainActor static func selection() {
+        #if os(iOS)
+        UISelectionFeedbackGenerator().selectionChanged()
+        #endif
+    }
+
+    @MainActor static func success() {
+        #if os(iOS)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #endif
+    }
+
+    @MainActor static func warning() {
+        #if os(iOS)
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        #endif
     }
 }
 
-extension View {
-    func cardSurface(elevated: Bool = false) -> some View {
-        modifier(CardBackground(elevated: elevated))
+private struct AmountsHiddenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var amountsHidden: Bool {
+        get { self[AmountsHiddenKey.self] }
+        set { self[AmountsHiddenKey.self] = newValue }
     }
 }
 
@@ -176,8 +195,8 @@ enum Fmt {
 
     nonisolated(unsafe) static var amountsHidden = false
 
-    static func money(_ amount: Decimal, _ code: String, showSign: Bool = false, wholeDigits: Bool = false) -> String {
-        if amountsHidden { return privacyMask }
+    static func money(_ amount: Decimal, _ code: String, showSign: Bool = false, wholeDigits: Bool = false, maskable: Bool = true) -> String {
+        if maskable && amountsHidden { return privacyMask }
         let number = NSDecimalNumber(decimal: abs(amount))
         let formatter = wholeDigits ? wholeFormatter : groupedFormatter
         let digits = formatter.string(from: number) ?? "\(number)"
@@ -238,10 +257,28 @@ enum Fmt {
         return f
     }()
 
-    static func relative(_ date: Date) -> String {
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .short
-        return f.localizedString(for: date, relativeTo: Date())
+        return f
+    }()
+
+    static func compactDate(_ date: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDateInToday(date) { return tr("Today") }
+        if calendar.isDateInYesterday(date) { return tr("Yesterday") }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: Date())
+        let locale = L10n.current.locale
+        if sameYear { return date.formatted(.dateTime.month(.abbreviated).day().locale(locale)) }
+        return date.formatted(.dateTime.year().month(.abbreviated).day().locale(locale))
+    }
+
+    static func localizedDateTime(_ date: Date) -> String {
+        date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().locale(L10n.current.locale))
+    }
+
+    static func relative(_ date: Date) -> String {
+        relativeFormatter.locale = L10n.current.locale
+        return relativeFormatter.localizedString(for: date, relativeTo: Date())
     }
 
     static let privacyMask = "•••••"
