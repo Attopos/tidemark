@@ -6,7 +6,6 @@ struct RecordDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var transaction: Transaction
 
-    @State private var editing = false
     @State private var editingField: RecordField?
     @State private var confirmingDelete = false
 
@@ -55,7 +54,7 @@ struct RecordDetailView: View {
 
     private var groups: [[Row]] {
         let isFlow = transaction.kind == .expense || transaction.kind == .income
-        var first = [Row(label: tr("Type"), value: typeText, field: .type)]
+        var first = [Row(label: tr("Type"), value: typeText, field: isFlow ? .type : nil)]
         if let ledger { first.append(Row(label: tr("Ledger"), value: ledger)) }
 
         var second = [
@@ -77,7 +76,6 @@ struct RecordDetailView: View {
         let remark = transaction.note.trimmingCharacters(in: .whitespacesAndNewlines)
         let third = [
             Row(label: tr("Remark"), value: remark.isEmpty ? none : remark, field: .remark),
-            Row(label: tr("Image"), value: none),
             Row(label: tr("Address"), value: transaction.address.isEmpty ? none : transaction.address, field: .address),
         ]
 
@@ -112,7 +110,6 @@ struct RecordDetailView: View {
         #if os(macOS)
         .frame(width: 480, height: 680)
         #endif
-        .sheet(isPresented: $editing) { TransactionEditor(transaction: transaction) }
         .sheet(item: $editingField) { field in
             RecordFieldEditor(transaction: transaction, field: field)
                 #if os(iOS)
@@ -170,7 +167,6 @@ struct RecordDetailView: View {
 
     private var actions: some View {
         HStack(spacing: 12) {
-            actionTile(tr("Edit"), symbol: "pencil", tint: DS.accentText) { editing = true }
             actionTile(tr("Delete"), symbol: "trash", tint: FlowPalette.expense) { confirmingDelete = true }
             Spacer(minLength: 0)
         }
@@ -209,8 +205,7 @@ struct RecordDetailView: View {
 
     private func open(_ field: RecordField?) {
         guard let field else { return }
-        let isFlow = transaction.kind == .expense || transaction.kind == .income
-        if field == .type && !isFlow { editing = true } else { editingField = field }
+        editingField = field
     }
 
     private func rowView(_ row: Row) -> some View {

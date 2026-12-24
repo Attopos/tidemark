@@ -171,3 +171,8 @@
 ## 2026-11-29 删除投资页锁
 
 - 用户要求删掉投资页的密码解锁。Mac 和 iPhone 都去掉开关、锁定页和离开时上锁的逻辑，截图导入直接打开；iPhone 设置里的整个 App 锁（AppLock）不属于这次，保留。
+
+## 2026-12-24 删旧全量编辑器与小票识图，录入页分类支持直接修改
+
+- 录入页齿轮与 ⌃ 展开按钮原本都指向旧全量表单 TransactionEditor，与 QuickEntryView + 账单详情逐项编辑重复；小票拍照/选图 OCR（ReceiptReader）与详情页空白 Image 行也一并删除，同步清理未使用的 ChartComponents。
+- 录入页每个一级与二级分类通过长按（Mac 右键）弹出「Modify」直接打开 CategoryEditor 改名和换图标，不增加额外常驻按钮，改完同步更新当前选中项和 EntryStats 缓存。

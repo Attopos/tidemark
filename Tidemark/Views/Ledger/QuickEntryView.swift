@@ -1,9 +1,5 @@
 import SwiftUI
 import SwiftData
-import UniformTypeIdentifiers
-#if os(iOS)
-import PhotosUI
-#endif
 
 @Observable
 final class EntryInput {
@@ -170,19 +166,14 @@ struct QuickEntryView: View {
     @State private var showsDate = false
     @State private var claim = false
     @State private var excluded = false
-    @State private var moreDraft: PendingReceipt?
-    @State private var readingImage = false
     @State private var savedCount = 0
-    @State private var carried: (category: String, subcategory: String)?
     @State private var picking: AccountSlot?
+    @State private var editingCategory: CategoryEditTarget?
 
     private enum AccountSlot: String, Identifiable {
         case account, to
         var id: String { rawValue }
     }
-    #if os(iOS)
-    @State private var photo: PhotosPickerItem?
-    #endif
 
     init(defaultDate: Date? = nil) {
         var start = Date()
@@ -220,7 +211,7 @@ struct QuickEntryView: View {
                         .padding(.horizontal, Self.margin)
                 }
                 EntryPad(input: input, kind: kind, currency: account?.currencyCode ?? "CNY",
-                         date: date, savedCount: savedCount, onMore: openMore, onSave: save)
+                         date: date, savedCount: savedCount, onSave: save)
                     .padding(.horizontal, Self.margin)
             }
             .padding(.top, 6)
@@ -232,9 +223,8 @@ struct QuickEntryView: View {
         #endif
         .onAppear(perform: load)
         .onChange(of: kind) { _, _ in
-            category = carried?.category ?? ""
-            subcategory = carried?.subcategory ?? ""
-            carried = nil
+            category = ""
+            subcategory = ""
             accountID = DefaultAccounts.pick(for: kind, among: accounts, lastUsed: stats.lastAccount[kind])
             if kind == .transfer && transferAccountID == nil { transferAccountID = stats.lastTransferTarget }
         }
@@ -248,21 +238,23 @@ struct QuickEntryView: View {
             .presentationDragIndicator(.visible)
             #endif
         }
-        .sheet(item: $moreDraft, onDismiss: load) {
-            TransactionEditor(transaction: nil, draft: $0.draft)
+        .sheet(item: $editingCategory) { target in
+            CategoryEditor(target: target, parents: names, onSave: { renamed in
+                if target.parent.isEmpty {
+                    if category == target.name { category = renamed }
+                } else if category == target.parent && subcategory == target.name {
+                    subcategory = renamed
+                }
+                reloadStats()
+            }, onDelete: {
+                if target.parent.isEmpty {
+                    if category == target.name { category = ""; subcategory = "" }
+                } else if category == target.parent && subcategory == target.name {
+                    subcategory = ""
+                }
+                reloadStats()
+            })
         }
-        #if os(iOS)
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
-            readingImage = true
-            Task { @MainActor in
-                defer { readingImage = false; photo = nil }
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                      let image = UIImage(data: data)?.cgImageValue else { return }
-                apply(await ReceiptImport.draft(from: image, context: context))
-            }
-        }
-        #endif
         #if DEBUG && os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: PerfProbe.entryKey)) { note in
             guard let key = note.object as? String, key != "noop" else { return }
@@ -290,6 +282,12 @@ struct QuickEntryView: View {
     private func use(_ fresh: EntryStats) {
         stats = fresh
         if accountID == nil { accountID = DefaultAccounts.pick(for: kind, among: accounts, lastUsed: fresh.lastAccount[kind]) }
+    }
+
+    private func reloadStats() {
+        let fresh = EntryStats.load(context)
+        EntryStats.latest = fresh
+        stats = fresh
     }
 
     private var topBar: some View {
@@ -350,6 +348,29 @@ struct QuickEntryView: View {
         else { category = name; subcategory = "" }
     }
 
+    @ViewBuilder
+    private func categoryCell(name: String, parent: String, selected: Bool, size: CGFloat, hasChildren: Bool,
+                              action: @escaping () -> Void) -> some View {
+        let cell = EntryCategoryCell(name: name, kind: kind, selected: selected, size: size,
+                                     hasChildren: hasChildren, action: action)
+        #if os(iOS)
+        cell
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contextMenu { modifyMenu(name: name, parent: parent) }
+        #else
+        cell
+            .contextMenu { modifyMenu(name: name, parent: parent) }
+        #endif
+    }
+
+    private func modifyMenu(name: String, parent: String) -> some View {
+        Button {
+            editingCategory = CategoryEditTarget(kind: kind, name: name, parent: parent, isNew: false)
+        } label: {
+            Label(tr("Modify"), systemImage: "pencil")
+        }
+    }
+
     private var categoryGrid: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 5)
         let names = names
@@ -359,15 +380,15 @@ struct QuickEntryView: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     LazyVGrid(columns: columns, spacing: 18) {
                         ForEach(row, id: \.self) { name in
-                            EntryCategoryCell(name: name, kind: kind, selected: category == name, size: 46,
-                                              hasChildren: !subs(name).isEmpty) { pick(name) }
+                            categoryCell(name: name, parent: "", selected: category == name, size: 46,
+                                         hasChildren: !subs(name).isEmpty) { pick(name) }
                         }
                     }
                     if row.contains(category), !subs(category).isEmpty {
                         LazyVGrid(columns: columns, spacing: 16) {
                             ForEach(subs(category), id: \.self) { name in
-                                EntryCategoryCell(name: name, kind: kind, selected: subcategory == name, size: 42,
-                                                  hasChildren: false) {
+                                categoryCell(name: name, parent: category, selected: subcategory == name, size: 42,
+                                             hasChildren: false) {
                                     subcategory = subcategory == name ? "" : name
                                 }
                             }
@@ -380,7 +401,7 @@ struct QuickEntryView: View {
                     }
                 }
                 if names.isEmpty {
-                    Text(tr("Categories you use appear here. Tap More to type a new one."))
+                    Text(tr("Categories you use appear here. Add one in Settings › Categories."))
                         .font(DS.caption)
                         .foregroundStyle(DS.textTertiary)
                         .frame(maxWidth: .infinity, minHeight: 120)
@@ -427,115 +448,47 @@ struct QuickEntryView: View {
     }
 
     private var chips: some View {
-        HStack(spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if kind != .transfer {
-                        Button { picking = .account } label: {
-                            EntryChip(text: account?.name ?? tr("Account")) {
-                                if let account {
-                                    AccountIcon(account: account, size: 24)
-                                } else {
-                                    Image(systemName: "creditcard.fill")
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(DS.ink)
-                                        .frame(width: 24, height: 24)
-                                        .background(Circle().fill(DS.accent))
-                                }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if kind != .transfer {
+                    Button { picking = .account } label: {
+                        EntryChip(text: account?.name ?? tr("Account")) {
+                            if let account {
+                                AccountIcon(account: account, size: 24)
+                            } else {
+                                Image(systemName: "creditcard.fill")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(DS.ink)
+                                    .frame(width: 24, height: 24)
+                                    .background(Circle().fill(DS.accent))
                             }
                         }
-                        .buttonStyle(.plain)
                     }
-                    if kind == .expense {
-                        Button { claim.toggle() } label: {
-                            EntryChip(text: tr("Reimburse"), active: claim) {
-                                Image(systemName: claim ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 17).monospacedDigit())
-                                    .foregroundStyle(claim ? DS.accentText : DS.textSecondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if kind != .transfer {
-                        Button { excluded.toggle() } label: {
-                            EntryChip(text: tr("Not counted"), active: excluded) {
-                                Image(systemName: excluded ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 17).monospacedDigit())
-                                    .foregroundStyle(excluded ? DS.accentText : DS.textSecondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    imageChip
+                    .buttonStyle(.plain)
                 }
-                .padding(.leading, Self.margin)
-                .padding(.trailing, 4)
+                if kind == .expense {
+                    Button { claim.toggle() } label: {
+                        EntryChip(text: tr("Reimburse"), active: claim) {
+                            Image(systemName: claim ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 17).monospacedDigit())
+                                .foregroundStyle(claim ? DS.accentText : DS.textSecondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                if kind != .transfer {
+                    Button { excluded.toggle() } label: {
+                        EntryChip(text: tr("Not counted"), active: excluded) {
+                            Image(systemName: excluded ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 17).monospacedDigit())
+                                .foregroundStyle(excluded ? DS.accentText : DS.textSecondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            Button { openMore() } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 21, weight: .regular).monospacedDigit())
-                    .foregroundStyle(DS.textPrimary)
-                    .frame(width: 34, height: 40)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.trailing, Self.margin)
+            .padding(.horizontal, Self.margin)
         }
-    }
-
-    @ViewBuilder private var imageChip: some View {
-        let label = EntryChip(text: tr("Image")) {
-            Image(systemName: readingImage ? "hourglass" : "photo")
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(DS.ink)
-                .frame(width: 24, height: 24)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(DS.violet))
-        }
-        #if os(iOS)
-        PhotosPicker(selection: $photo, matching: .images) { label }
-            .buttonStyle(.plain)
-        #else
-        Button { pickImage() } label: { label }
-            .buttonStyle(.plain)
-        #endif
-    }
-
-    #if os(macOS)
-    private func pickImage() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url,
-              let image = PlatformImage.load(url)?.cgImageValue else { return }
-        readingImage = true
-        Task { @MainActor in
-            defer { readingImage = false }
-            apply(await ReceiptImport.draft(from: image, context: context))
-        }
-    }
-    #endif
-
-    private func apply(_ draft: ReceiptDraft) {
-        let name = CategoryName.resolve(draft.category ?? "", among: stats.categories[draft.kind] ?? [])
-        let sub = CategoryName.resolve(draft.subcategory ?? "", among: stats.subcategories[draft.kind]?[name] ?? [])
-        if draft.kind != kind && Self.kinds.contains(draft.kind) {
-            if !name.isEmpty { carried = (name, sub) }
-            kind = draft.kind
-        } else if !name.isEmpty {
-            category = name
-            subcategory = sub
-        }
-        if let amount = draft.amount { input.set(amount: amount) }
-        if let note = draft.note, input.note.isEmpty { input.note = note }
-        if let when = draft.date { date = when }
-        if let id = draft.accountID { accountID = id }
-    }
-
-    private func openMore() {
-        moreDraft = PendingReceipt(draft: ReceiptDraft(
-            kind: kind, amount: input.amount, currency: nil, date: date,
-            note: input.note.isEmpty ? nil : input.note, paymentMethod: nil, accountID: accountID,
-            category: category.isEmpty ? nil : category, subcategory: subcategory.isEmpty ? nil : subcategory))
     }
 
     private func save(closing: Bool) {
@@ -745,7 +698,6 @@ struct EntryPad: View {
     let currency: String
     let date: Date
     let savedCount: Int
-    let onMore: (() -> Void)?
     var editing = false
     let onSave: (_ closing: Bool) -> Void
     @FocusState private var padFocused: Bool
@@ -849,16 +801,6 @@ struct EntryPad: View {
                     .font(.system(size: 16).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
                     .onSubmit { padFocused = true }
-                if let onMore {
-                    Button(action: onMore) {
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 14, weight: .regular).monospacedDigit())
-                            .foregroundStyle(DS.textPrimary)
-                            .frame(width: 30, height: 30)
-                            .background(Circle().fill(DS.bgPrimary.opacity(0.6)))
-                    }
-                    .buttonStyle(.plain)
-                }
             }
             .frame(height: 50)
         }

@@ -52,7 +52,6 @@ struct RootView: View {
             if dropTargeted { DropHint() }
         }
         .sheet(isPresented: $app.addingRecord) { QuickEntryView() }
-        .sheet(item: $app.pendingReceipt) { TransactionEditor(transaction: nil, draft: $0.draft) }
         .sheet(isPresented: $app.ocrImportPresented) {
             ScreenshotImportFlow()
                 .tint(DS.accentText)
@@ -96,9 +95,7 @@ struct RootView: View {
                     Task { @MainActor in
                         if url.pathExtension.lowercased() == "xlsx" {
                             app.importLedgerExport(url: url, into: context)
-                        } else if app.section != .portfolio {
-                            app.importReceipt(url: url, context: context)
-                        } else {
+                        } else if app.section == .portfolio {
                             app.routeImport(url: url)
                         }
                     }
@@ -194,7 +191,7 @@ private struct DropHint: View {
                     .font(.system(size: 32, weight: .light).monospacedDigit())
                     .foregroundStyle(DS.accentText)
                 Text(app.section == .portfolio ? tr("Drop holdings screenshots to import")
-                     : tr("Drop a receipt screenshot or a bookkeeping export"))
+                     : tr("Drop a bookkeeping export to import"))
                     .font(.system(size: 17, weight: .regular).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
             }

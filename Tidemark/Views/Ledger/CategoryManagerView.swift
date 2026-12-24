@@ -68,7 +68,9 @@ struct CategoryManagerView: View {
     private func subs(_ parent: String) -> [String] { stats.subcategories[kind]?[parent] ?? [] }
 
     private func reload() {
-        stats = EntryStats.load(context)
+        let fresh = EntryStats.load(context)
+        EntryStats.latest = fresh
+        stats = fresh
     }
 
     private func row(_ name: String, parent: String) -> some View {
@@ -104,12 +106,14 @@ struct CategoryEditTarget: Identifiable {
     var id: String { "\(kind.rawValue)|\(parent)|\(name)|\(isNew)" }
 }
 
-private struct CategoryEditor: View {
+struct CategoryEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @State private var failure: String?
     let target: CategoryEditTarget
     let parents: [String]
+    var onSave: ((String) -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     @State private var name = ""
     @State private var parent = ""
@@ -172,6 +176,7 @@ private struct CategoryEditor: View {
                     if styles.isCustom(kind: target.kind, name: target.name, parent: target.parent) {
                         Button(tr("Delete"), role: .destructive) {
                             styles.remove(CustomCategory(kind: target.kind.rawValue, name: target.name, parent: target.parent))
+                            onDelete?()
                             dismiss()
                         }
                         .buttonStyle(GhostButtonStyle())
@@ -199,7 +204,9 @@ private struct CategoryEditor: View {
 
     private func save() {
         if target.isNew {
-            styles.add(name: CategoryName.compose(symbol: symbol, rest: trimmed), parent: parent, kind: target.kind)
+            let created = CategoryName.compose(symbol: symbol, rest: trimmed)
+            styles.add(name: created, parent: parent, kind: target.kind)
+            onSave?(created)
         } else {
             let renamed = CategoryRenamer.fullName(replacingLabelOf: target.name, with: trimmed, symbol: symbol)
             if renamed != target.name {
@@ -210,6 +217,7 @@ private struct CategoryEditor: View {
                     failure = error.localizedDescription
                     return
                 }
+                onSave?(renamed)
             }
         }
         dismiss()
