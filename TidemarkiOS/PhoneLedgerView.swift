@@ -195,7 +195,7 @@ private struct PhoneLedgerPage: View {
 
     private func summaryCard(_ summary: CashSummary, code: String) -> some View {
         HeroCard(label: tr("Expense"), labelColor: FlowPalette.expense, value: Fmt.money(summary.expense, code)) {
-            InlineFigure(label: tr("Income"), value: Fmt.money(summary.income, code), valueColor: FlowPalette.income)
+            InlineFigure(label: tr("Income"), value: Fmt.money(summary.income, code))
             InlineFigure(label: tr("Balance"), value: Fmt.money(summary.balance, code, showSign: true),
                          valueColor: summary.balance >= 0 ? FlowPalette.income : FlowPalette.expense)
             if summary.claimPending > 0 {
