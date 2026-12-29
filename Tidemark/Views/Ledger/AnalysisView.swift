@@ -81,7 +81,7 @@ struct AnalysisView: View {
         return Panel(title: tr("Expense & income")) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 StatTile(title: tr("Expense"), value: summary.expense, code: code)
-                StatTile(title: tr("Income"), value: summary.income, code: code, color: FlowPalette.income)
+                StatTile(title: tr("Income"), value: summary.income, code: code)
                 StatTile(title: tr("Balance"), value: summary.balance, code: code,
                          color: summary.balance >= 0 ? FlowPalette.income : FlowPalette.expense, signed: true)
                 StatTile(title: average, value: summary.averageExpense, code: code)
@@ -163,7 +163,7 @@ struct SummaryTable: View {
                 .foregroundStyle(strong ? DS.textPrimary : DS.textSecondary)
                 .gridColumnAlignment(.leading)
             Text(Fmt.money(expense, code)).foregroundStyle(DS.textPrimary)
-            Text(Fmt.money(income, code)).foregroundStyle(income > 0 ? FlowPalette.income : DS.textTertiary)
+            Text(Fmt.money(income, code)).foregroundStyle(income > 0 ? DS.textPrimary : DS.textTertiary)
             Text(Fmt.money(balance, code, showSign: true))
                 .foregroundStyle(balance >= 0 ? FlowPalette.income : FlowPalette.expense)
         }

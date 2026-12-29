@@ -272,7 +272,7 @@ struct PhoneOverviewCard: View {
         } content: {
             LazyVGrid(columns: PhoneCard<EmptyView, EmptyView>.twoColumns, spacing: TS.gridGap) {
                 tile(tr("Expense"), summary.expense) { open(tr("Expense"), [.expense]) }
-                tile(tr("Income"), summary.income, color: FlowPalette.income) { open(tr("Income"), [.income]) }
+                tile(tr("Income"), summary.income) { open(tr("Income"), [.income]) }
                 tile(tr("Balance"), summary.balance,
                      color: summary.balance >= 0 ? FlowPalette.income : FlowPalette.expense, signed: true) {
                     open(tr("Balance"), [.expense, .income])
@@ -1057,7 +1057,7 @@ struct PhoneSummaryCard: View {
                 .foregroundStyle(strong ? DS.textPrimary : DS.textSecondary)
                 .gridColumnAlignment(.leading)
             Text(Fmt.money(expense, code)).foregroundStyle(DS.textPrimary)
-            Text(Fmt.money(income, code)).foregroundStyle(income > 0 ? FlowPalette.income : DS.textTertiary)
+            Text(Fmt.money(income, code)).foregroundStyle(income > 0 ? DS.textPrimary : DS.textTertiary)
             Text(Fmt.money(balance, code, showSign: true))
                 .foregroundStyle(balanceColor ? (balance >= 0 ? FlowPalette.income : FlowPalette.expense)
                                               : DS.textPrimary)
