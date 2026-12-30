@@ -735,6 +735,12 @@ final class ScreenshotImportSession {
 
     func linkHolding(_ editableID: UUID, to target: Holding) {
         guard let idx = holdings.firstIndex(where: { $0.id == editableID }) else { return }
+        for other in holdings.indices where other != idx && holdings[other].matchedHoldingID == target.id {
+            holdings[other].matchedHoldingID = nil
+            holdings[other].matchedLabel = nil
+            holdings[other].reopens = false
+            holdings[other].include = false
+        }
         holdings[idx].matchedHoldingID = target.id
         holdings[idx].matchedLabel = Self.label(target)
         holdings[idx].suggestedHoldingID = nil
@@ -912,6 +918,7 @@ final class ScreenshotImportSession {
                 currencyOverride: match?.asset?.currencyCode
             )
         }
+        resolveDuplicateMatches()
         let verified = (!creationLocked && (checksum?.matches ?? false)) ? accountTotalPlatform : nil
         missing = Self.missingHoldings(existing: validHoldings, imported: holdings, verifiedPlatform: verified)
         if creationLocked {
@@ -923,6 +930,25 @@ final class ScreenshotImportSession {
         phase = holdings.isEmpty && accountTotalText.isEmpty
             ? .failed(tr("No holdings were recognized. Try a clearer screenshot of the Alipay holdings list (持有页面) or the Binance asset list."))
             : .review
+    }
+
+    private func resolveDuplicateMatches() {
+        var groups: [UUID: [Int]] = [:]
+        for idx in holdings.indices {
+            if let id = holdings[idx].matchedHoldingID { groups[id, default: []].append(idx) }
+        }
+        for (id, indices) in groups where indices.count > 1 {
+            let keep = indices.first { holdings[$0].include && !holdings[$0].marketValue.isEmpty } ?? indices[0]
+            for idx in indices where idx != keep {
+                holdings[idx].suggestedHoldingID = id
+                holdings[idx].suggestedLabel = holdings[idx].matchedLabel
+                holdings[idx].matchedHoldingID = nil
+                holdings[idx].matchedLabel = nil
+                holdings[idx].reopens = false
+                holdings[idx].currencyOverride = nil
+                holdings[idx].include = false
+            }
+        }
     }
 
     nonisolated static func normalizeName(_ name: String) -> String {
@@ -938,9 +964,11 @@ final class ScreenshotImportSession {
     nonisolated private static func shareClassSuffix(_ normalized: String) -> Character? {
         guard let last = normalized.last, "aceih".contains(last) else { return nil }
         guard normalized.count >= 4 else { return nil }
-        let stem = normalized.dropLast()
-        guard let prev = stem.last, !prev.isASCII || !prev.isLetter else { return nil }
-        return last
+        let stem = String(normalized.dropLast())
+        guard let prev = stem.last else { return nil }
+        if !prev.isASCII || !prev.isLetter { return last }
+        if ["qdii", "lof", "fof", "etf"].contains(where: { stem.hasSuffix($0) }) { return last }
+        return nil
     }
 
     nonisolated static func shareClassesCompatible(_ a: String, _ b: String, truncated: Bool = false) -> Bool {
@@ -1019,15 +1047,23 @@ final class ScreenshotImportSession {
         }
 
         if target.count >= 6 {
+            let targetDigits = digits(target)
             let near = pool.filter { h in
                 h.isActive && normalizedAssetNames(h).contains { cand in
-                    shareClassesCompatible(target, cand) && editDistance(target, cand, limit: 1) == 1
+                    cand.last == target.last
+                        && digits(cand) == targetDigits
+                        && shareClassesCompatible(target, cand)
+                        && editDistance(target, cand, limit: 1) == 1
                 }
             }
             if near.count == 1 { return near[0] }
         }
 
         return nil
+    }
+
+    nonisolated static func digits(_ text: String) -> String {
+        text.filter(\.isASCII).filter(\.isNumber)
     }
 
     static func suggest(draft: HoldingDraft, in holdings: [Holding]) -> Holding? {

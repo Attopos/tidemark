@@ -213,6 +213,7 @@ struct QuickEntryView: View {
     @State private var validationTask: Task<Void, Never>?
     @State private var shakeTrigger: CGFloat = 0
     @State private var swapRotation: Double = 0
+    @State private var templateKindChange = false
     @FocusState private var noteFocused: Bool
 
     private enum AccountSlot: String, Identifiable {
@@ -273,6 +274,11 @@ struct QuickEntryView: View {
         .onReceive(NotificationCenter.default.publisher(for: CategoryStyles.didChange)) { _ in reloadStats() }
         .onChange(of: kind) { _, _ in
             noteFocused = false
+            if templateKindChange {
+                templateKindChange = false
+                if kind == .transfer { ensureTransferTarget() }
+                return
+            }
             category = ""
             subcategory = ""
             arrivedAmount = nil
@@ -766,7 +772,11 @@ struct QuickEntryView: View {
         noteFocused = false
         Haptics.selection()
         let nextKind: TransactionKind = (tpl.kind == .transfer || tpl.kind == .liabilityPayment) ? .transfer : tpl.kind
-        kind = nextKind
+        if nextKind != kind {
+            templateKindChange = true
+            arrivedAmount = nil
+            kind = nextKind
+        }
         category = tpl.category
         subcategory = tpl.subcategory
         if let aid = tpl.accountID, accounts.contains(where: { $0.id == aid }) {

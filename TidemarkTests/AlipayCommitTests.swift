@@ -179,4 +179,57 @@ final class RenameTests: XCTestCase {
         let byCustom = HoldingDraft(name: "日经225基金", code: nil, nameConfidence: 1, box: .zero)
         XCTAssertEqual(ScreenshotImportSession.match(draft: byCustom, in: [holding])?.id, holding.id)
     }
+
+    func testFuzzyMatchNeverCrossesIndexNumberOrShareClass() throws {
+        let container = try TidemarkSchema.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+        func make(_ name: String) -> Holding {
+            let asset = Asset(name: name, symbol: "", assetClass: .equity)
+            context.insert(asset)
+            let holding = Holding(asset: nil, account: nil, source: .manual)
+            context.insert(holding)
+            holding.asset = asset
+            return holding
+        }
+        let hs300 = make("天弘沪深300ETF联接A")
+        let qdiiC = make("博时标普500ETF联接(QDII)C")
+        try context.save()
+
+        let hs500 = HoldingDraft(name: "天弘沪深500ETF联接A", code: nil, nameConfidence: 1, box: .zero)
+        XCTAssertNil(ScreenshotImportSession.match(draft: hs500, in: [hs300, qdiiC]))
+
+        let qdiiA = HoldingDraft(name: "博时标普500ETF联接(QDII)A", code: nil, nameConfidence: 1, box: .zero)
+        XCTAssertNil(ScreenshotImportSession.match(draft: qdiiA, in: [hs300, qdiiC]))
+
+        let typo = HoldingDraft(name: "天弘沪探300ETF联接A", code: nil, nameConfidence: 1, box: .zero)
+        XCTAssertEqual(ScreenshotImportSession.match(draft: typo, in: [hs300, qdiiC])?.id, hs300.id)
+    }
+
+    func testLinkingTakesHoldingFromOtherRow() throws {
+        let container = try TidemarkSchema.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+        let asset = Asset(name: "富国上海金ETF联接C", symbol: "009505", assetClass: .equity)
+        context.insert(asset)
+        let holding = Holding(asset: nil, account: nil, source: .manual)
+        context.insert(holding)
+        holding.asset = asset
+        try context.save()
+
+        let session = ScreenshotImportSession(images: [], creationLocked: true)
+        func row(_ name: String, matched: UUID?) -> ScreenshotImportSession.EditableHolding {
+            ScreenshotImportSession.EditableHolding(
+                include: matched != nil, name: name, code: "",
+                marketValue: "100", profit: "", returnRatePercent: "",
+                quantity: "", unitNAV: "", costBasis: "",
+                flaggedFields: [], sourceBox: .zero,
+                matchedHoldingID: matched, matchedLabel: matched == nil ? nil : name
+            )
+        }
+        session.holdings = [row("富国上海金ETF联接C", matched: holding.id), row("别的行", matched: nil)]
+        session.linkHolding(session.holdings[1].id, to: holding)
+        XCTAssertNil(session.holdings[0].matchedHoldingID)
+        XCTAssertFalse(session.holdings[0].include)
+        XCTAssertEqual(session.holdings[1].matchedHoldingID, holding.id)
+        XCTAssertEqual(session.matchedHoldingIDs, [holding.id])
+    }
 }
