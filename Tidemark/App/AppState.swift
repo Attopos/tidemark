@@ -107,6 +107,10 @@ final class AppState {
     var pendingOCRImages: [PlatformImage] = []
     var ocrImportPresented = false
 
+    var portfolioCreationLocked: Bool = (UserDefaults.standard.object(forKey: "portfolioCreationLocked") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(portfolioCreationLocked, forKey: "portfolioCreationLocked") }
+    }
+
     init() {
         let savedLanguage = UserDefaults.standard.string(forKey: "appLanguage") ?? ""
         self.language = AppLanguage(rawValue: savedLanguage) ?? .english

@@ -145,6 +145,55 @@ final class AlipayParserTests: XCTestCase {
         XCTAssertEqual(output.drafts.first?.needsReview, true)
     }
 
+    func testWrappedFundNameAndTableColumnsDoNotCorruptMarketValueOrProfit() {
+        let lines: [RecognizedLine] = [
+            line("总金额", x: 0.05, y: 0.96, w: 0.14),
+            line("5,058.77", x: 0.05, y: 0.92, w: 0.22),
+            line("基金名称", x: 0.05, y: 0.85, w: 0.15),
+            line("金额/昨日收益", x: 0.45, y: 0.85, w: 0.20),
+            line("持有收益/率", x: 0.76, y: 0.85, w: 0.18),
+
+            line("博时标普", x: 0.05, y: 0.76, w: 0.20),
+            line("5,058.77", x: 0.46, y: 0.77, w: 0.18),
+            line("+255.58", x: 0.78, y: 0.77, w: 0.16),
+            line("500ETF联接(QDII)A", x: 0.05, y: 0.72, w: 0.28),
+            line("+12.34", x: 0.48, y: 0.72, w: 0.14),
+            line("+5.32%", x: 0.80, y: 0.72, w: 0.14),
+        ]
+        let output = AlipayScreenshotParser.parse(lines: lines)
+        XCTAssertEqual(output.accountTotal?.value, Decimal(string: "5058.77"))
+        XCTAssertEqual(output.drafts.count, 1)
+        let draft = output.drafts[0]
+        XCTAssertEqual(draft.name, "博时标普500ETF联接(QDII)A")
+        XCTAssertEqual(draft.marketValue?.value, Decimal(string: "5058.77"))
+        XCTAssertEqual(draft.profit?.value, Decimal(string: "255.58"))
+        XCTAssertEqual(draft.dayProfit?.value, Decimal(string: "12.34"))
+        XCTAssertEqual(draft.returnRatePercent?.value, Decimal(string: "5.32"))
+        XCTAssertEqual(draft.marketValue?.needsReview, false)
+    }
+
+    func testTargetGuidedExtractionMatchesMobileTwoColumnRows() {
+        let targetID = UUID()
+        let targets = [
+            KnownHoldingTarget(
+                id: targetID, name: "Invesco QQQ Trust", customName: "纳指QQQ",
+                symbol: "QQQ", currencyCode: "USD", accountKind: .investment,
+                isActive: true, quantity: Decimal(string: "0.5"),
+                lastMarketValue: 290, lastUnitNAV: 580
+            )
+        ]
+        let lines: [RecognizedLine] = [
+            line("QQQ", x: 0.06, y: 0.75, w: 0.12),
+            line("$600.00", x: 0.48, y: 0.75, w: 0.18),
+            line("$300.00", x: 0.74, y: 0.75, w: 0.18),
+        ]
+        let output = ScreenshotParser.parse(lines: lines, targets: targets)
+        let draft = output.drafts.first { $0.matchedTargetID == targetID }
+        XCTAssertNotNil(draft)
+        XCTAssertEqual(draft?.unitNAV?.value, 600)
+        XCTAssertEqual(draft?.marketValue?.value, 300)
+    }
+
     func testVisionRecognizesRenderedHoldingCard() async throws {
         let size = CGSize(width: 900, height: 500)
         let image = NSImage(size: size)

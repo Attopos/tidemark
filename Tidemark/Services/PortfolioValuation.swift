@@ -128,7 +128,9 @@ extension Holding {
             sameDay.returnRate = nil
             sameDay.sourceRaw = source.rawValue
         } else {
-            context.insert(HoldingSnapshot(holding: self, date: date, marketValue: 0, quantity: 0, source: source))
+            let snap = HoldingSnapshot(holding: nil, date: date, marketValue: 0, quantity: 0, source: source)
+            context.insert(snap)
+            snap.holding = self
         }
         quantity = 0
         isActive = false

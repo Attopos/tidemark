@@ -459,7 +459,7 @@ struct NetTrendPanel: View {
                         }
                     }
                     .chartXSelection(value: $hovered)
-                    .chartXScale(domain: period.start...period.end())
+                    .chartXScale(domain: period.start...max(period.end(), period.start.addingTimeInterval(60)))
                     .chartYScale(domain: .automatic(includesZero: false))
                     .chartYAxis {
                         AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
@@ -827,16 +827,19 @@ struct RecordList: View {
                         .padding(.top, 8)
                 }
             }
-            .confirmationDialog(deleting.map { trf("Delete %@?", Fmt.money($0.amount, $0.currencyCode)) } ?? tr("Delete this record?"),
-                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                                titleVisibility: .visible) {
+            .confirmationDialog(
+                deleting.flatMap { !$0.isDeleted && $0.modelContext != nil ? trf("Delete %@?", Fmt.money($0.amount, $0.currencyCode)) : nil } ?? tr("Delete this record?"),
+                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                titleVisibility: .visible
+            ) {
                 Button(tr("Delete"), role: .destructive) {
-                    if let record = deleting {
+                    let record = deleting
+                    deleting = nil
+                    if let record, !record.isDeleted, record.modelContext != nil {
                         Haptics.medium()
                         context.delete(record)
                         try? context.save()
                     }
-                    deleting = nil
                 }
                 Button(tr("Cancel"), role: .cancel) { deleting = nil }
             }
@@ -890,33 +893,15 @@ struct CategoryDetailSheet: View {
             : []
 
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                CategoryIcon(name: selection.name, kind: selection.kind, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(CategoryName.label(selection.name))
-                        .font(.system(size: 18, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(DS.textPrimary)
-                        .lineLimit(1)
-                    Text("\(Fmt.money(total, code)) · \(trf("%d records", inPeriodRaw.count))")
-                        .font(.system(size: 13).monospacedDigit())
-                        .foregroundStyle(DS.textSecondary)
-                }
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(DS.textPrimary)
-                        .frame(width: 34, height: 34)
-                        .background(DS.tile)
-                        .clipShape(Circle())
-                }
-                .buttonStyle(PressOpacityButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel(tr("Close"))
+            ModalBar(
+                title: CategoryName.label(selection.name),
+                subtitle: "\(Fmt.money(total, code)) · \(trf("%d records", inPeriodRaw.count))",
+                leading: .close
+            ) {
+                CategoryIcon(name: selection.name, kind: selection.kind, size: 26)
+            } trailing: {
+                EmptyView()
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1038,6 +1023,8 @@ struct CategoryDetailSheet: View {
         .background(DS.page)
         #if os(macOS)
         .frame(width: 560, height: 640)
+        #else
+        .presentationDragIndicator(.visible)
         #endif
         .sheet(item: $editing) { RecordDetailView(transaction: $0) }
     }

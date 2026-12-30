@@ -357,7 +357,7 @@ enum BackupService {
                 snapshot = existing
                 stats.updated += 1
             } else {
-                snapshot = HoldingSnapshot(holding: holding, date: record.date, marketValue: decimal(record.marketValue))
+                snapshot = HoldingSnapshot(holding: nil, date: record.date, marketValue: decimal(record.marketValue))
                 snapshot.id = record.id
                 context.insert(snapshot)
                 snapshots[record.id] = snapshot
@@ -382,7 +382,7 @@ enum BackupService {
                 price = existing
                 stats.updated += 1
             } else {
-                price = PricePoint(asset: asset, date: record.date, price: decimal(record.price),
+                price = PricePoint(asset: nil, date: record.date, price: decimal(record.price),
                                    currencyCode: record.currency)
                 price.id = record.id
                 context.insert(price)
@@ -508,13 +508,26 @@ enum BackupService {
         return "\(filePrefix)\(formatter.string(from: date)).json"
     }
 
+    private static let recordCountsLock = NSLock()
     nonisolated(unsafe) private static var recordCounts: [String: Int] = [:]
 
+    private static func cachedRecordCount(for path: String) -> Int? {
+        recordCountsLock.lock()
+        defer { recordCountsLock.unlock() }
+        return recordCounts[path]
+    }
+
+    private static func setCachedRecordCount(_ count: Int, for path: String) {
+        recordCountsLock.lock()
+        recordCounts[path] = count
+        recordCountsLock.unlock()
+    }
+
     static func recordCount(at url: URL) -> Int? {
-        if let cached = recordCounts[url.path] { return cached }
+        if let cached = cachedRecordCount(for: url.path) { return cached }
         guard let data = try? Data(contentsOf: url), let backup = try? decode(data) else { return nil }
         let count = backup.transactions?.count ?? 0
-        recordCounts[url.path] = count
+        setCachedRecordCount(count, for: url.path)
         return count
     }
 
@@ -532,7 +545,7 @@ enum BackupService {
             url = folder.appendingPathComponent(fileName(for: backup.createdAt).replacingOccurrences(of: ".json", with: "-smaller.json"))
         }
         try encode(backup).write(to: url, options: .atomic)
-        recordCounts[url.path] = count
+        setCachedRecordCount(count, for: url.path)
         let old = backupFiles(in: folder).dropFirst(keepFiles)
         for stale in old { try? files.removeItem(at: stale) }
         return url

@@ -123,4 +123,60 @@ final class RenameTests: XCTestCase {
         asset.customName = "  "
         XCTAssertEqual(asset.displayName, "某某标普500指数(QDII)A")
     }
+
+    func testCreationLockBlocksNewHoldingsAndUpdatesMatchedOnly() throws {
+        let container = try TidemarkSchema.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+
+        let asset = Asset(name: "富国上海金ETF联接C", symbol: "009505", assetClass: .equity, currencyCode: "CNY")
+        context.insert(asset)
+        let holding = Holding(asset: nil, account: nil, quantity: Decimal(string: "1000"), source: .manual)
+        context.insert(holding)
+        holding.asset = asset
+        try context.save()
+
+        let session = ScreenshotImportSession(images: [], creationLocked: true)
+        session.holdings = [
+            ScreenshotImportSession.EditableHolding(
+                include: true, name: "富国上海金ETF联接C", code: "009505",
+                marketValue: "", profit: "", returnRatePercent: "",
+                quantity: "", unitNAV: "5.25", costBasis: "",
+                flaggedFields: [], sourceBox: .zero,
+                matchedHoldingID: holding.id, matchedLabel: "富国上海金ETF联接C"
+            ),
+            ScreenshotImportSession.EditableHolding(
+                include: true, name: "陌生未添加基金A", code: "999999",
+                marketValue: "8888", profit: "", returnRatePercent: "",
+                quantity: "", unitNAV: "", costBasis: "",
+                flaggedFields: [], sourceBox: .zero,
+                matchedHoldingID: nil, matchedLabel: nil
+            )
+        ]
+        session.commit(into: context)
+
+        let allHoldings = try context.fetch(FetchDescriptor<Holding>())
+        XCTAssertEqual(allHoldings.count, 1, "creationLocked must never create new holdings from screenshots")
+        let snapshots = try context.fetch(FetchDescriptor<HoldingSnapshot>())
+        XCTAssertEqual(snapshots.count, 1)
+        XCTAssertEqual(snapshots.first?.marketValue, 5250, "unitNAV * existing quantity computes updated marketValue")
+        XCTAssertEqual(snapshots.first?.unitNAV, Decimal(string: "5.25"))
+    }
+
+    func testEllipsisAndCustomNameMatchExistingHolding() throws {
+        let container = try TidemarkSchema.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+        let asset = Asset(name: "华安三菱日联日经225ETF联接(QDII)A", symbol: "", assetClass: .equity)
+        asset.customName = "日经225基金"
+        context.insert(asset)
+        let holding = Holding(asset: nil, account: nil, source: .manual)
+        context.insert(holding)
+        holding.asset = asset
+        try context.save()
+
+        let truncated = HoldingDraft(name: "华安三菱日联日经225ETF联...", code: nil, nameConfidence: 1, box: .zero)
+        XCTAssertEqual(ScreenshotImportSession.match(draft: truncated, in: [holding])?.id, holding.id)
+
+        let byCustom = HoldingDraft(name: "日经225基金", code: nil, nameConfidence: 1, box: .zero)
+        XCTAssertEqual(ScreenshotImportSession.match(draft: byCustom, in: [holding])?.id, holding.id)
+    }
 }

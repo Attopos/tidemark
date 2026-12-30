@@ -9,63 +9,49 @@ struct CategoryManagerView: View {
     @State private var kind: TransactionKind = .expense
     @State private var stats = EntryStats()
     @State private var editing: CategoryEditTarget?
-    private let styles = CategoryStyles.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                if showsDone {
-                    Text(tr("Categories"))
-                        .font(DS.title(20))
-                        .foregroundStyle(DS.textPrimary)
-                }
-                Spacer()
-                Button {
-                    editing = CategoryEditTarget(kind: kind, name: "", parent: "", isNew: true)
-                } label: {
-                    Label(tr("Add"), systemImage: "plus")
-                        .font(.system(size: 14, weight: .regular).monospacedDigit())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(DS.accentText)
-                if showsDone {
-                    Button(tr("Done")) { dismiss() }
-                        .buttonStyle(GhostButtonStyle())
-                        .keyboardShortcut(.cancelAction)
+        VStack(alignment: .leading, spacing: 14) {
+            if showsDone {
+                ModalBar(title: tr("Categories"), leading: .close) {
+                    addButton
                 }
             }
-            Picker("", selection: $kind) {
-                Text(TransactionKind.expense.displayName).tag(TransactionKind.expense)
-                Text(TransactionKind.income.displayName).tag(TransactionKind.income)
+            HStack(spacing: 10) {
+                SegmentedCapsule(options: [TransactionKind.expense, .income], selection: $kind) {
+                    $0.displayName
+                }
+                if !showsDone {
+                    addButton
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            .padding(.horizontal, showsDone ? ModalBar<EmptyView, EmptyView>.margin : 0)
+
             ScrollView {
                 if names.isEmpty {
-                    Text(tr("No categories yet"))
-                        .font(DS.body)
-                        .foregroundStyle(DS.textTertiary)
-                        .frame(maxWidth: .infinity, minHeight: 160)
+                    EmptyStateView(icon: "square.grid.2x2", title: tr("No categories yet"))
+                        .surfaceCard(radius: DS.radiusCard)
+                        .padding(.horizontal, showsDone ? ModalBar<EmptyView, EmptyView>.margin : 0)
                 } else {
-                    VStack(spacing: 0) {
+                    FormCard {
                         ForEach(Array(names.enumerated()), id: \.element) { index, name in
                             row(name, parent: "")
                             let children = subs(name)
                             ForEach(children, id: \.self) { sub in
-                                Hairline(inset: 46)
+                                FormDivider(inset: 48)
                                 row(sub, parent: name)
                             }
                             if index < names.count - 1 {
-                                Hairline(inset: 16)
+                                FormDivider()
                             }
                         }
                     }
-                    .surfaceCard(radius: DS.radiusCard)
+                    .padding(.horizontal, showsDone ? ModalBar<EmptyView, EmptyView>.margin : 0)
+                    .padding(.bottom, 24)
                 }
             }
             .scrollIndicators(.hidden)
         }
-        .padding(showsDone ? 20 : 0)
         .frame(minWidth: showsDone ? 460 : nil, minHeight: showsDone ? 560 : nil)
         .background(showsDone ? DS.page : Color.clear)
         .task { reload() }
@@ -76,6 +62,13 @@ struct CategoryManagerView: View {
                 .presentationDragIndicator(.visible)
                 #endif
         }
+    }
+
+    private var addButton: some View {
+        RoundIconButton(symbol: "plus", active: true) {
+            editing = CategoryEditTarget(kind: kind, name: "", parent: "", isNew: true)
+        }
+        .accessibilityLabel(tr("New category"))
     }
 
     private var names: [String] { stats.categories[kind] ?? [] }
@@ -90,16 +83,17 @@ struct CategoryManagerView: View {
     private func row(_ name: String, parent: String) -> some View {
         let indent = !parent.isEmpty
         return Button {
+            Haptics.light()
             editing = CategoryEditTarget(kind: kind, name: name, parent: parent, isNew: false)
         } label: {
             HStack(spacing: 12) {
                 CategoryIcon(name: name, kind: kind, size: indent ? 28 : 34)
                 Text(CategoryName.label(name))
-                    .font(.system(size: 15).monospacedDigit())
+                    .font(.system(size: 15, weight: indent ? .regular : .medium).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(DS.textTertiary)
             }
             .padding(.leading, indent ? 46 : 16)
@@ -132,108 +126,128 @@ struct CategoryEditor: View {
     @State private var name = ""
     @State private var parent = ""
     @State private var symbol: String?
-    @State private var confirmingDelete = false
     @State private var canDelete = false
     @FocusState private var nameFocused: Bool
     private let styles = CategoryStyles.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Button(tr("Cancel")) { dismiss() }
-                    .buttonStyle(GhostButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                Text(target.isNew ? tr("New category") : CategoryName.label(target.name))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(DS.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                Button(tr("Save")) { save() }
-                    .buttonStyle(AccentButtonStyle())
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(trimmed.isEmpty)
+        VStack(spacing: 0) {
+            ModalBar(
+                title: target.isNew ? tr("New category") : CategoryName.label(target.name),
+                leading: .close
+            ) {
+                ModalCommitButton(title: tr("Save"), enabled: !trimmed.isEmpty) {
+                    save()
+                }
             }
-            HStack(spacing: 12) {
+
+            VStack(spacing: 14) {
                 ZStack {
-                    Circle().fill(DS.bgElevated)
+                    Circle().fill(DS.tile)
                     if let symbol {
                         Image(systemName: symbol)
-                            .font(.system(size: 22))
-                            .foregroundStyle(DS.textPrimary)
+                            .font(.system(size: 24, weight: .medium))
+                            .foregroundStyle(DS.accentText)
                     } else {
-                        Text(String(trimmed.prefix(1)).uppercased())
-                            .font(.system(size: 22, weight: .medium))
+                        Text(String((trimmed.isEmpty ? "?" : trimmed).prefix(1)).uppercased())
+                            .font(.system(size: 23, weight: .semibold))
                             .foregroundStyle(DS.textPrimary)
                     }
                 }
-                .frame(width: 52, height: 52)
-                if target.isNew {
-                    VStack(alignment: .leading, spacing: 8) {
-                        TextField(tr("Name"), text: $name)
+                .frame(width: 58, height: 58)
+                .overlay(Circle().strokeBorder(DS.border.opacity(0.6), lineWidth: 0.5))
+
+                FormCard {
+                    HStack(spacing: 12) {
+                        Text(tr("Name"))
+                            .font(.system(size: 15.5).monospacedDigit())
+                            .foregroundStyle(DS.textPrimary)
+                            .fixedSize()
+                        TextField("", text: $name, prompt: Text(tr("Name")).foregroundStyle(DS.textTertiary))
                             .textFieldStyle(.plain)
-                            .font(.system(size: 17))
+                            .font(.system(size: 15.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(DS.textPrimary)
+                            .multilineTextAlignment(.trailing)
                             .focused($nameFocused)
                             .submitLabel(.done)
                             .onSubmit { nameFocused = false }
-                            .padding(.horizontal, 12)
-                            .frame(height: 40)
-                            .background(DS.bgElevated)
-                            .clipShape(RoundedRectangle(cornerRadius: DS.smallRadius, style: .continuous))
-                        Picker(tr("Under"), selection: $parent) {
-                            Text(tr("Top level")).tag("")
-                            ForEach(parents, id: \.self) { Text(CategoryName.label($0)).tag($0) }
-                        }
-                        .pickerStyle(.menu)
                     }
-                } else {
-                    TextField(tr("Name"), text: $name)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 17))
-                        .focused($nameFocused)
-                        .submitLabel(.done)
-                        .onSubmit { nameFocused = false }
-                        .padding(.horizontal, 12)
-                        .frame(height: 40)
-                        .background(DS.bgElevated)
-                        .clipShape(RoundedRectangle(cornerRadius: DS.smallRadius, style: .continuous))
-                    if canDelete {
-                        Button(tr("Delete"), role: .destructive) {
-                            confirmingDelete = true
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 52)
+
+                    if let failure {
+                        Text(failure)
+                            .font(.system(size: 12.5).monospacedDigit())
+                            .foregroundStyle(FlowPalette.expense)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 10)
+                    }
+
+                    if target.isNew && !parents.isEmpty {
+                        FormDivider()
+                        Menu {
+                            Button {
+                                Haptics.selection()
+                                parent = ""
+                            } label: {
+                                if parent.isEmpty {
+                                    Label(tr("Top level"), systemImage: "checkmark")
+                                } else {
+                                    Text(tr("Top level"))
+                                }
+                            }
+                            Divider()
+                            ForEach(parents, id: \.self) { item in
+                                Button {
+                                    Haptics.selection()
+                                    parent = item
+                                } label: {
+                                    if parent == item {
+                                        Label(CategoryName.label(item), systemImage: "checkmark")
+                                    } else {
+                                        Text(CategoryName.label(item))
+                                    }
+                                }
+                            }
+                        } label: {
+                            FormRow(
+                                title: tr("Under"),
+                                value: parent.isEmpty ? tr("Top level") : CategoryName.label(parent),
+                                showsChevron: true
+                            )
                         }
-                        .buttonStyle(GhostButtonStyle())
+                        .buttonStyle(RowPressButtonStyle())
+                    }
+                }
+
+                CategoryIconPicker(selection: $symbol) {
+                    nameFocused = false
+                }
+
+                if canDelete {
+                    DestructiveCardButton(
+                        title: tr("Delete"),
+                        confirmTitle: trf("Delete “%@”?", CategoryName.label(target.name))
+                    ) {
+                        styles.remove(CustomCategory(kind: target.kind.rawValue, name: target.name, parent: target.parent))
+                        onDelete?()
+                        dismiss()
                     }
                 }
             }
-            if let failure {
-                Text(failure).font(DS.caption).foregroundStyle(DS.negative)
-            }
-            CategoryIconPicker(selection: $symbol) { nameFocused = false }
+            .padding(.horizontal, ModalBar<EmptyView, EmptyView>.margin)
+            .padding(.bottom, 20)
         }
-        .padding(18)
         #if os(macOS)
-        .frame(minWidth: 460, minHeight: 600)
+        .frame(minWidth: 460, minHeight: 620)
         #endif
         .background(DS.page)
-        .confirmationDialog(trf("Delete “%@”?", CategoryName.label(target.name)),
-                            isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button(tr("Delete"), role: .destructive) {
-                Haptics.medium()
-                styles.remove(CustomCategory(kind: target.kind.rawValue, name: target.name, parent: target.parent))
-                onDelete?()
-                dismiss()
-            }
-            Button(tr("Cancel"), role: .cancel) {}
-        }
         .onAppear {
             name = target.isNew ? "" : CategoryName.label(target.name)
             parent = target.parent
             symbol = target.isNew ? nil : CategoryName.displaySymbol(for: target.name)
             if !target.isNew && styles.isCustom(kind: target.kind, name: target.name, parent: target.parent) {
                 canDelete = !hasTransactions()
-            }
-            if target.isNew {
-                Task { @MainActor in nameFocused = true }
             }
         }
     }
@@ -254,6 +268,7 @@ struct CategoryEditor: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func save() {
+        nameFocused = false
         failure = nil
         if target.isNew {
             let stats = EntryStats.latest ?? EntryStats.load(context)
@@ -296,26 +311,8 @@ struct CategoryIconPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(DS.textTertiary)
-                TextField(trf("Search %d icons", CategoryIconLibrary.count), text: $query)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressOpacityButtonStyle())
-                    .foregroundStyle(DS.textTertiary)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(DS.bgElevated)
-            .clipShape(RoundedRectangle(cornerRadius: DS.smallRadius, style: .continuous))
+            SearchField(placeholder: trf("Search %d icons", CategoryIconLibrary.count), text: $query)
+
             if query.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
@@ -325,11 +322,11 @@ struct CategoryIconPicker: View {
                                 group = item.key
                             } label: {
                                 Label(tr(item.title), systemImage: item.icon)
-                                    .font(.system(size: 13))
+                                    .font(.system(size: 13, weight: .medium))
                                     .padding(.horizontal, 11)
                                     .frame(height: 32)
-                                    .background(Capsule().fill(group == item.key ? DS.accentDark : DS.bgElevated))
-                                    .foregroundStyle(group == item.key ? DS.accentText : DS.textPrimary)
+                                    .background(Capsule().fill(group == item.key ? DS.accentDark : DS.tile))
+                                    .foregroundStyle(group == item.key ? DS.accentText : DS.textSecondary)
                             }
                             .buttonStyle(PressOpacityButtonStyle())
                         }
@@ -347,10 +344,10 @@ struct CategoryIconPicker: View {
                             onPick?()
                         } label: {
                             Image(systemName: name)
-                                .font(.system(size: 19))
+                                .font(.system(size: 18, weight: .medium))
                                 .frame(width: 44, height: 44)
-                                .background(Circle().fill(selection == name ? DS.accent : DS.bgElevated))
-                                .foregroundStyle(selection == name ? DS.ink : DS.textPrimary)
+                                .background(Circle().fill(selection == name ? DS.accent : DS.tile))
+                                .foregroundStyle(selection == name ? DS.heroInk : DS.textPrimary)
                         }
                         .buttonStyle(PressOpacityButtonStyle())
                         .help(name)

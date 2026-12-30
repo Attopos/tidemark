@@ -7,57 +7,86 @@ struct PhonePortfolioView: View {
     @Query private var allHoldings: [Holding]
     @Query private var rates: [CurrencyRate]
 
+    private enum ConfirmAction: Identifiable {
+        case close(Holding, String)
+        case delete(Holding, String)
+
+        var id: String {
+            switch self {
+            case .close(let h, _): return "close-\(h.id)"
+            case .delete(let h, _): return "del-\(h.id)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .close(_, let name): return trf("Mark “%@” as sold?", name)
+            case .delete(_, let name): return trf("Delete “%@”?", name)
+            }
+        }
+    }
+
+    @State private var selectedHolding: Holding?
+    @State private var updatingHolding: Holding?
     @State private var editingHolding: Holding?
-    @State private var renaming: PortfolioRow?
-    @State private var renameDraft = ""
-    @State private var pendingDelete: Holding?
-    @State private var pendingClose: Holding?
+    @State private var creatingHolding = false
+    @State private var confirmAction: ConfirmAction?
     @State private var restoring = false
+    @State private var lockBanner: String?
+    @State private var lockBannerTask: Task<Void, Never>?
 
     var body: some View {
         let _ = app.amountsHidden
         content
             .background(DS.page)
-            .sheet(item: $editingHolding) { holding in
-                BalanceSheet(holding: holding)
-                    .presentationDetents([.height(340), .medium])
+            .sheet(item: $selectedHolding) { holding in
+                HoldingDetailSheet(holding: holding, onDeleted: { selectedHolding = nil })
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
-            .alert(tr("Rename…"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("", text: $renameDraft)
-                Button(tr("Cancel"), role: .cancel) { renaming = nil }
-                Button(tr("Save")) {
-                    if let row = renaming { rename(row, to: renameDraft) }
-                    renaming = nil
-                }
+            .sheet(item: $updatingHolding) { holding in
+                BalanceSheet(holding: holding)
+                    .presentationDetents([.height(460)])
+                    .presentationDragIndicator(.visible)
             }
-            .confirmationDialog(trf("Mark “%@” as sold?", pendingClose?.asset?.displayName ?? ""),
-                                isPresented: Binding(get: { pendingClose != nil }, set: { if !$0 { pendingClose = nil } }),
-                                titleVisibility: .visible) {
-                Button(tr("Mark as sold"), role: .destructive) {
-                    if let holding = pendingClose {
-                        Haptics.medium()
-                        holding.close(on: Date(), source: .manual, in: context)
-                        try? context.save()
-                    }
-                    pendingClose = nil
-                }
-                Button(tr("Cancel"), role: .cancel) { pendingClose = nil }
+            .sheet(item: $editingHolding) { holding in
+                HoldingEditorSheet(holding: holding)
+                    .presentationDragIndicator(.visible)
             }
-            .confirmationDialog(trf("Delete “%@”?", pendingDelete?.asset?.displayName ?? ""),
-                                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                                titleVisibility: .visible) {
-                Button(tr("Delete"), role: .destructive) {
-                    if let holding = pendingDelete {
-                        Haptics.medium()
-                        context.delete(holding)
-                        try? context.save()
+            .sheet(isPresented: $creatingHolding) {
+                HoldingEditorSheet(holding: nil)
+                    .presentationDragIndicator(.visible)
+            }
+            .confirmationDialog(
+                confirmAction?.title ?? "",
+                isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } }),
+                titleVisibility: .visible
+            ) {
+                if let action = confirmAction {
+                    switch action {
+                    case .close(let holding, _):
+                        Button(tr("Mark as sold"), role: .destructive) {
+                            confirmAction = nil
+                            guard !holding.isDeleted, holding.modelContext != nil else { return }
+                            Haptics.medium()
+                            holding.close(on: Date(), source: .manual, in: context)
+                            try? context.save()
+                        }
+                    case .delete(let holding, _):
+                        Button(tr("Delete"), role: .destructive) {
+                            confirmAction = nil
+                            guard !holding.isDeleted, holding.modelContext != nil else { return }
+                            Haptics.medium()
+                            context.delete(holding)
+                            try? context.save()
+                        }
                     }
-                    pendingDelete = nil
                 }
-                Button(tr("Cancel"), role: .cancel) { pendingDelete = nil }
+                Button(tr("Cancel"), role: .cancel) { confirmAction = nil }
             } message: {
-                Text(tr("Its valuation history is removed too. To keep the history, use Mark as sold."))
+                if case .delete = confirmAction {
+                    Text(tr("Its valuation history is removed too. To keep the history, use Mark as sold."))
+                }
             }
             .fileImporter(isPresented: $restoring, allowedContentTypes: [.json]) { result in
                 if case .success(let url) = result { app.restoreBackup(from: url, into: context) }
@@ -66,8 +95,40 @@ struct PhonePortfolioView: View {
 
     private var title: some View {
         PageTitle(title: tr("Portfolio")) {
-            RoundIconButton(symbol: "text.viewfinder") { app.ocrImportPresented = true }
+            HStack(spacing: 8) {
+                RoundIconButton(
+                    symbol: app.portfolioCreationLocked ? "lock.fill" : "lock.open",
+                    active: app.portfolioCreationLocked
+                ) {
+                    app.portfolioCreationLocked.toggle()
+                    showLockBanner(
+                        app.portfolioCreationLocked
+                            ? tr("Locked · Screenshots only update existing holdings")
+                            : tr("Unlocked · Screenshots can add new holdings")
+                    )
+                }
+                .accessibilityLabel(tr("Creation lock"))
+
+                RoundIconButton(symbol: "text.viewfinder") {
+                    app.ocrImportPresented = true
+                }
                 .accessibilityLabel(tr("Import screenshot"))
+
+                RoundIconButton(symbol: "plus", active: true) {
+                    creatingHolding = true
+                }
+                .accessibilityLabel(tr("Add holding"))
+            }
+        }
+    }
+
+    private func showLockBanner(_ text: String) {
+        lockBannerTask?.cancel()
+        withAnimation(.snappy(duration: 0.2)) { lockBanner = text }
+        lockBannerTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { lockBanner = nil }
         }
     }
 
@@ -77,6 +138,21 @@ struct PhonePortfolioView: View {
             ScrollView {
                 VStack(spacing: TS.cardSpacing) {
                     title
+                    if let lockBanner {
+                        HStack(spacing: 6) {
+                            Image(systemName: app.portfolioCreationLocked ? "lock.fill" : "lock.open")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DS.accentText)
+                            Text(lockBanner)
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                                .foregroundStyle(DS.textPrimary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .surfaceCard(radius: 14)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                     if summary.rows.isEmpty {
                         empty
                     } else {
@@ -88,7 +164,7 @@ struct PhonePortfolioView: View {
                             }
                         }
                         if summary.history.count >= 2 {
-                            PhoneCard(title: tr("History"), icon: "chart.xyaxis.line") {
+                            PhoneCard(title: tr("History")) {
                                 Text(trf("%d valuation days", summary.history.count))
                                     .font(TS.caption)
                                     .foregroundStyle(DS.textSecondary)
@@ -108,38 +184,48 @@ struct PhonePortfolioView: View {
     }
 
     private var empty: some View {
-        PhoneCard(title: tr("No holdings yet"), icon: "text.viewfinder") {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(tr("Import a holdings screenshot to get started."))
-                    .font(DS.body)
-                    .foregroundStyle(DS.textSecondary)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        Button(tr("Import screenshot")) { app.ocrImportPresented = true }
-                            .buttonStyle(AccentButtonStyle())
-                        Button(tr("Restore from backup…")) { restoring = true }
-                            .buttonStyle(GhostButtonStyle())
+        EmptyStateView(
+            icon: "chart.pie",
+            title: tr("No holdings yet"),
+            subtitle: tr("Add your holdings manually first, then update their latest prices anytime with a screenshot.")
+        ) {
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button(tr("Add holding")) {
+                        Haptics.light()
+                        creatingHolding = true
                     }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Button(tr("Import screenshot")) { app.ocrImportPresented = true }
-                            .buttonStyle(AccentButtonStyle())
-                        Button(tr("Restore from backup…")) { restoring = true }
-                            .buttonStyle(GhostButtonStyle())
+                    .buttonStyle(AccentButtonStyle())
+
+                    if !app.portfolioCreationLocked {
+                        Button(tr("Import screenshot")) {
+                            Haptics.light()
+                            app.ocrImportPresented = true
+                        }
+                        .buttonStyle(GhostButtonStyle())
                     }
                 }
+                Button(tr("Restore from backup…")) {
+                    Haptics.light()
+                    restoring = true
+                }
+                .buttonStyle(GhostButtonStyle())
+
                 if let message = app.backupMessage {
                     Text(message)
                         .font(DS.caption)
                         .foregroundStyle(app.backupFailed ? DS.warning : DS.textSecondary)
                 }
             }
+            .padding(.top, 4)
         }
+        .surfaceCard(radius: DS.radiusCard)
     }
 
     private func totalCard(_ summary: PortfolioSummary) -> some View {
         let code = app.baseCurrency
         let segments = summary.groups.filter { $0.baseValue > 0 }
-        return PhoneCard(title: tr("Total value"), icon: "chart.pie.fill") {
+        return PhoneCard(title: tr("Total value")) {
             AmountsEye()
             Spacer()
             PhoneChip(text: "\(Fmt.symbol(for: code)) \(code)") {
@@ -215,6 +301,13 @@ struct PhonePortfolioView: View {
         }
     }
 
+    private func deferModal(_ work: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            work()
+        }
+    }
+
     private func holdingsCard(_ summary: PortfolioSummary) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(summary.groups) { group in
@@ -236,12 +329,16 @@ struct PhonePortfolioView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
                             if index > 0 { Hairline(inset: 58) }
-                            Menu {
-                                rowMenu(row)
+                            Button {
+                                Haptics.light()
+                                selectedHolding = row.holding
                             } label: {
                                 holdingRow(row, color: group.exposure.markColor, summary: summary)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(RowPressButtonStyle())
+                            .contextMenu {
+                                rowMenu(row)
+                            }
                         }
                     }
                     .surfaceCard(radius: DS.radiusCard)
@@ -264,7 +361,7 @@ struct PhonePortfolioView: View {
                 HStack(spacing: 4) {
                     if !row.meta.isEmpty { Text(row.meta).lineLimit(1) }
                     if let updated = row.updated {
-                        Text("·")
+                        if !row.meta.isEmpty { Text("·") }
                         Text(Fmt.relative(updated)).foregroundStyle(row.isStale ? DS.warning : DS.textTertiary)
                     }
                 }
@@ -298,41 +395,23 @@ struct PhonePortfolioView: View {
 
     @ViewBuilder
     private func rowMenu(_ row: PortfolioRow) -> some View {
-        if let asset = row.holding.asset {
-            Menu(tr("Exposure")) {
-                ForEach(Exposure.allCases) { exposure in
-                    Button {
-                        asset.exposure = exposure
-                        try? context.save()
-                    } label: {
-                        if asset.exposure == exposure {
-                            Label(exposure.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(exposure.displayName)
-                        }
-                    }
-                }
-                Divider()
-                Button(tr("Automatic")) {
-                    asset.exposureRaw = nil
-                    try? context.save()
-                }
-            }
+        Button(tr("Details…")) {
+            deferModal { selectedHolding = row.holding }
         }
-        Button(tr("Rename…")) {
-            renameDraft = row.name
-            renaming = row
+        Button(tr("Update balance…")) {
+            deferModal { updatingHolding = row.holding }
         }
-        Button(tr("Update balance…")) { editingHolding = row.holding }
-        Button(tr("Mark as sold")) { pendingClose = row.holding }
+        Button(tr("Edit…")) {
+            deferModal { editingHolding = row.holding }
+        }
+        Button(tr("Mark as sold")) {
+            let name = row.holding.asset?.displayName ?? row.name
+            deferModal { confirmAction = .close(row.holding, name) }
+        }
         Divider()
-        Button(tr("Delete holding"), role: .destructive) { pendingDelete = row.holding }
-    }
-
-    private func rename(_ row: PortfolioRow, to newName: String) {
-        guard let asset = row.holding.asset else { return }
-        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        asset.customName = trimmed.isEmpty || trimmed == asset.name ? nil : trimmed
-        try? context.save()
+        Button(tr("Delete holding"), role: .destructive) {
+            let name = row.holding.asset?.displayName ?? row.name
+            deferModal { confirmAction = .delete(row.holding, name) }
+        }
     }
 }

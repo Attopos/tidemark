@@ -16,12 +16,13 @@ struct PhoneHeader<Leading: View, Trailing: View>: View {
                 .padding(.horizontal, 68)
             HStack(spacing: 16) {
                 leading
+                    .tint(DS.textPrimary)
                 Spacer(minLength: 0)
                 trailing
+                    .tint(DS.accentText)
             }
         }
         .font(.system(size: 16, weight: .medium).monospacedDigit())
-        .tint(DS.textPrimary)
         .frame(height: Self.rowHeight)
         .padding(.horizontal, DS.phoneMargin)
         .padding(.top, DS.phoneTopMargin - (Self.rowHeight - TextMetrics.lineHeight(size: 17, weight: .semibold)) / 2
@@ -57,9 +58,12 @@ struct PhoneBackButton: View {
             dismiss()
         } label: {
             Image(systemName: "chevron.left")
-                .font(.system(size: 17, weight: .regular).monospacedDigit())
-                .frame(width: 44, height: 44, alignment: .leading)
-                .contentShape(Rectangle())
+                .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(DS.textPrimary)
+                .frame(width: 34, height: 34)
+                .background(DS.tile)
+                .clipShape(Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(PressOpacityButtonStyle())
         .accessibilityLabel(tr("Back"))

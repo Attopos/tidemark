@@ -68,4 +68,26 @@ final class EntryInputTests: XCTestCase {
         for _ in 0..<15 { EntryInput.press("9", on: &expr) }
         XCTAssertEqual(expr.count, 10)
     }
+
+    func testZeroNegativeAndHighPrecisionQuantitySupport() {
+        let input = EntryInput()
+        input.pressKey("0", maxDecimals: 2, allowsNegative: false)
+        XCTAssertNil(input.value(allowsZero: false))
+        XCTAssertEqual(input.value(allowsZero: true), 0)
+
+        input.set(amount: 120)
+        input.pressKey("±", maxDecimals: 2, allowsNegative: true)
+        XCTAssertFalse(input.hasPendingOperation)
+        XCTAssertEqual(input.value(allowsZero: true, allowsNegative: true), -120)
+        XCTAssertEqual(input.formattedValue(currency: "CNY"), "-¥120")
+
+        let qty = EntryInput()
+        for k in ["0", ".", "5", "2", "7", "8", "6", "5"] {
+            qty.pressKey(k, maxDecimals: 6, allowsNegative: false)
+        }
+        XCTAssertEqual(qty.value(allowsZero: false, maxDecimals: 6), Decimal(string: "0.527865"))
+
+        XCTAssertGreaterThan(L10n.zh.count, 100)
+        XCTAssertGreaterThan(L10n.es.count, 100)
+    }
 }

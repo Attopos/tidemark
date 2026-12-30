@@ -78,6 +78,9 @@ struct AccountEditor: View {
                     AccountTypePicker()
                         .navigationDestination(for: AccountTypePreset.self) { preset in
                             AccountForm(account: nil, preset: preset, currentBalance: 0, onSaved: { dismiss() })
+                                #if os(iOS)
+                                .toolbar(.hidden, for: .navigationBar)
+                                #endif
                         }
                 }
             }
@@ -90,39 +93,6 @@ struct AccountEditor: View {
             path = [AccountTypePreset.all[1]]
         }
         #endif
-    }
-}
-
-private struct SheetHeader<Trailing: View>: View {
-    let title: String
-    var back: Bool
-    @ViewBuilder var trailing: Trailing
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ZStack {
-            Text(title)
-                .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                .foregroundStyle(DS.textPrimary)
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: back ? "chevron.left" : "xmark")
-                        .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(DS.textPrimary)
-                        .frame(width: 34, height: 34)
-                        .background(DS.tile)
-                        .clipShape(Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PressOpacityButtonStyle())
-                .accessibilityLabel(tr(back ? "Back" : "Close"))
-                Spacer()
-                trailing
-            }
-        }
-        .padding(.horizontal, AccountForm.margin)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
     }
 }
 
@@ -142,28 +112,11 @@ struct AccountTypePicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: tr("Choose Type"), back: false) { EmptyView() }
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(DS.textTertiary)
-                TextField(tr("Search"), text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 15))
-                    .autocorrectionDisabled()
-                if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(DS.textTertiary)
-                            .frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(PressOpacityButtonStyle())
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(DS.tile)
-            .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
-            .padding(.horizontal, AccountForm.margin)
-            .padding(.bottom, 10)
+            ModalBar(title: tr("Choose Type"), leading: .close)
+
+            SearchField(placeholder: tr("Search"), text: $query)
+                .padding(.horizontal, ModalBar<EmptyView, EmptyView>.margin)
+                .padding(.bottom, 10)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -193,8 +146,9 @@ struct AccountTypePicker: View {
                             }
                             .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
                             if !isFolded {
-                                VStack(spacing: 0) {
+                                FormCard {
                                     ForEach(Array(items.enumerated()), id: \.element.id) { index, preset in
+                                        if index > 0 { FormDivider(inset: 66) }
                                         NavigationLink(value: preset) {
                                             HStack(spacing: 14) {
                                                 AccountBrandBadge(brand: preset.brand, size: 36)
@@ -211,17 +165,13 @@ struct AccountTypePicker: View {
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(RowPressButtonStyle())
-                                        if index < items.count - 1 {
-                                            Hairline(inset: 66)
-                                        }
                                     }
                                 }
-                                .surfaceCard(radius: DS.radiusCard)
                             }
                         }
                     }
                 }
-                .padding(.horizontal, AccountForm.margin)
+                .padding(.horizontal, ModalBar<EmptyView, EmptyView>.margin)
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
@@ -246,36 +196,26 @@ struct AccountForm: View {
     let onSaved: (() -> Void)?
     let onDeleted: (() -> Void)?
 
-    static var margin: CGFloat {
-        #if os(iOS)
-        DS.phoneMargin
-        #else
-        22
-        #endif
-    }
-
-    private static var currencies: [String] {
-        let first = ["CNY", "USD", "EUR", "HKD", "JPY", "GBP"]
-        return first + Fmt.currencySymbols.keys.filter { !first.contains($0) }.sorted()
+    private enum PadField: String, Identifiable {
+        case balance, creditLimit
+        var id: String { rawValue }
     }
 
     @State private var name: String
     @State private var group: AccountGroup
     @State private var cardNumber: String
     @State private var typeLabel: String
-    @State private var limitText: String
-    @State private var billingText: String
-    @State private var repaymentText: String
+    @State private var creditLimitValue: Decimal?
+    @State private var billingDay: Int?
+    @State private var repaymentDay: Int?
     @State private var currency: String
-    @State private var balanceText: String
+    @State private var balanceValue: Decimal
     @State private var note: String
     @State private var counted: Bool
     @State private var archived: Bool
     @State private var canDelete = false
-    @State private var confirmingDelete = false
-    @FocusState private var focusedField: Field?
-
-    private enum Field: Hashable { case name, balance, cardNumber, typeLabel, note, limit, billing, repayment }
+    @State private var pickingCurrency = false
+    @State private var activePad: PadField?
 
     init(account: Account?, preset: AccountTypePreset?, currentBalance: Decimal,
          onSaved: (() -> Void)? = nil, onDeleted: (() -> Void)? = nil) {
@@ -289,13 +229,13 @@ struct AccountForm: View {
         _group = State(initialValue: group)
         _cardNumber = State(initialValue: account?.cardNumber ?? "")
         _typeLabel = State(initialValue: account?.typeLabel ?? preset.map { tr($0.label) } ?? "")
-        _limitText = State(initialValue: account?.creditLimit.map { NSDecimalNumber(decimal: $0).stringValue } ?? "")
-        _billingText = State(initialValue: account?.billingDay.map(String.init) ?? "")
-        _repaymentText = State(initialValue: account?.repaymentDay.map(String.init) ?? "")
+        _creditLimitValue = State(initialValue: account?.creditLimit)
+        _billingDay = State(initialValue: account?.billingDay)
+        _repaymentDay = State(initialValue: account?.repaymentDay)
         _currency = State(initialValue: account?.currencyCode ?? "CNY")
         let owes = group == .credit || group == .payable
         let shown = (owes ? -currentBalance : currentBalance).rounded(2)
-        _balanceText = State(initialValue: account == nil ? "" : NSDecimalNumber(decimal: shown).stringValue)
+        _balanceValue = State(initialValue: account == nil ? 0 : shown)
         _note = State(initialValue: account?.note ?? "")
         _counted = State(initialValue: account?.includeInNetWorth ?? true)
         _archived = State(initialValue: account?.isArchived ?? false)
@@ -306,7 +246,7 @@ struct AccountForm: View {
 
     private var conflictingAccount: Account? {
         allAccounts.first {
-            $0.id != account?.id && $0.name.trimmingCharacters(in: .whitespaces).lowercased() == trimmedName.lowercased()
+            !$0.isDeleted && $0.id != account?.id && $0.name.trimmingCharacters(in: .whitespaces).lowercased() == trimmedName.lowercased()
         }
     }
 
@@ -325,307 +265,250 @@ struct AccountForm: View {
             ?? preset?.brand ?? .symbol("building.columns.fill", color: 0x6B6C70)
     }
 
-    private var balance: Decimal? {
-        let text = balanceText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
-        if text.isEmpty { return 0 }
-        return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
-    }
-
-    private func parsedDay(_ text: String) -> (valid: Bool, value: Int?) {
-        let cleaned = text.trimmingCharacters(in: .whitespaces)
-        if cleaned.isEmpty { return (true, nil) }
-        guard let v = Int(cleaned), (1...31).contains(v) else { return (false, nil) }
-        return (true, v)
-    }
-
-    private var parsedLimit: (valid: Bool, value: Decimal?) {
-        let cleaned = limitText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
-        if cleaned.isEmpty { return (true, nil) }
-        guard let v = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")), v >= 0 else { return (false, nil) }
-        return (true, v)
-    }
-
-    private var creditFieldsValid: Bool {
-        guard group == .credit else { return true }
-        return parsedLimit.valid && parsedDay(billingText).valid && parsedDay(repaymentText).valid
-    }
-
-    private var canSave: Bool { !trimmedName.isEmpty && !nameTaken && balance != nil && creditFieldsValid }
+    private var canSave: Bool { !trimmedName.isEmpty && !nameTaken }
 
     private var showsCardNumber: Bool {
         preset?.asksCardNumber ?? true || !cardNumber.isEmpty
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(title: account == nil ? tr("Add account") : tr("Edit account"), back: account == nil) {
-                Button { save() } label: {
-                    Text(tr("Save"))
-                        .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(canSave ? DS.heroInk : DS.textTertiary)
-                        .padding(.horizontal, 16)
-                        .frame(height: 34)
-                        .background(canSave ? DS.accent : DS.tile)
-                        .clipShape(Capsule())
+        if let account, (account.isDeleted || account.modelContext == nil) {
+            Color.clear
+        } else {
+            VStack(spacing: 0) {
+                ModalBar(
+                    title: account == nil ? tr("Add account") : tr("Edit account"),
+                    leading: account == nil ? .back : .close
+                ) {
+                    ModalCommitButton(title: tr("Save"), enabled: canSave) {
+                        save()
+                    }
                 }
-                .buttonStyle(PressOpacityButtonStyle())
-                .disabled(!canSave)
-                .keyboardShortcut(.defaultAction)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(spacing: 10) {
-                        AccountBrandBadge(brand: badge, size: 64)
-                        Text(typeLabel.isEmpty ? group.displayName : typeLabel)
-                            .font(.system(size: 14).monospacedDigit())
-                            .foregroundStyle(DS.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
 
-                    card {
-                        textRow(tr("Name"), text: $name, prompt: tr("e.g. BOC, WeChat"), field: .name)
-                        if let conflict = conflictingAccount {
-                            Text(conflict.isArchived
-                                 ? tr("An archived account already has this name.")
-                                 : tr("Another account already has this name."))
-                                .font(.system(size: 12.5).monospacedDigit())
-                                .foregroundStyle(FlowPalette.expense)
-                                .padding(.horizontal, 18)
-                                .padding(.bottom, 10)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(spacing: 10) {
+                            AccountBrandBadge(brand: badge, size: 60)
+                            Text(typeLabel.isEmpty ? group.displayName : typeLabel)
+                                .font(.system(size: 13.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(DS.textSecondary)
                         }
-                        divider
-                        textRow(owes ? tr("Owed now") : tr("Balance"), text: $balanceText, prompt: "0.00",
-                                keyboard: .signedAmount, field: .balance)
-                        if balance == nil {
-                            Text(tr("Enter a valid number"))
-                                .font(.system(size: 12.5).monospacedDigit())
-                                .foregroundStyle(FlowPalette.expense)
-                                .padding(.horizontal, 18)
-                                .padding(.bottom, 10)
-                        }
-                        divider
-                        HStack {
-                            label(tr("Currency"))
-                            Spacer()
-                            Picker("", selection: $currency) {
-                                ForEach(Self.currencies, id: \.self) { code in
-                                    Text("\(code) \(Fmt.symbol(for: code).trimmingCharacters(in: .whitespaces))").tag(code)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+
+                        FormCard {
+                            FormTextRow(
+                                title: tr("Name"),
+                                text: $name,
+                                prompt: tr("e.g. BOC, WeChat"),
+                                error: conflictingAccount.map {
+                                    $0.isArchived
+                                        ? tr("An archived account already has this name.")
+                                        : tr("Another account already has this name.")
                                 }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .tint(DS.textSecondary)
-                            .fixedSize()
-                        }
-                        .padding(.horizontal, 18)
-                        .frame(minHeight: 54)
-                        if account != nil {
-                            divider
-                            HStack {
-                                label(tr("Group"))
-                                Spacer()
-                                Picker("", selection: $group) {
-                                    ForEach(AccountGroup.allCases) { item in
-                                        Text(item.displayName).tag(item)
-                                    }
-                                }
-                                .labelsHidden()
-                                .pickerStyle(.menu)
-                                .tint(DS.textSecondary)
-                                .fixedSize()
-                            }
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 54)
-                        }
-                    }
-
-                    if account != nil {
-                        Text(tr("Changing this moves the opening balance; records stay as they are."))
-                            .font(.system(size: 13).monospacedDigit())
-                            .foregroundStyle(DS.textTertiary)
-                            .padding(.horizontal, 18)
-                    }
-
-                    card {
-                        if showsCardNumber {
-                            textRow(tr("Card number"), text: $cardNumber, prompt: tr("Optional"), field: .cardNumber)
-                            divider
-                        }
-                        textRow(tr("Type"), text: $typeLabel, prompt: tr("Optional"), field: .typeLabel)
-                        divider
-                        textRow(tr("Description"), text: $note, prompt: tr("Optional"), field: .note)
-                    }
-
-                    if group == .credit {
-                        card {
-                            textRow(tr("Credit limit"), text: $limitText, prompt: tr("Optional"),
-                                    keyboard: .amount, field: .limit)
-                            if !parsedLimit.valid {
-                                Text(tr("Enter a valid number"))
-                                    .font(.system(size: 12.5).monospacedDigit())
-                                    .foregroundStyle(FlowPalette.expense)
-                                    .padding(.horizontal, 18)
-                                    .padding(.bottom, 10)
-                            }
-                            divider
-                            textRow(tr("Statement day"), text: $billingText, prompt: "1–31",
-                                    keyboard: .integer, field: .billing)
-                            if !parsedDay(billingText).valid {
-                                Text(tr("Enter a day between 1 and 31"))
-                                    .font(.system(size: 12.5).monospacedDigit())
-                                    .foregroundStyle(FlowPalette.expense)
-                                    .padding(.horizontal, 18)
-                                    .padding(.bottom, 10)
-                            }
-                            divider
-                            textRow(tr("Payment day"), text: $repaymentText, prompt: "1–31",
-                                    keyboard: .integer, field: .repayment)
-                            if !parsedDay(repaymentText).valid {
-                                Text(tr("Enter a day between 1 and 31"))
-                                    .font(.system(size: 12.5).monospacedDigit())
-                                    .foregroundStyle(FlowPalette.expense)
-                                    .padding(.horizontal, 18)
-                                    .padding(.bottom, 10)
-                            }
-                        }
-                    }
-
-                    card {
-                        toggleRow(tr("Count in net worth"), isOn: $counted)
-                        if account != nil {
-                            divider
-                            toggleRow(tr("Archived"), isOn: $archived)
-                        }
-                    }
-
-                    if canDelete, let account {
-                        Button {
-                            Haptics.light()
-                            confirmingDelete = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "trash").font(.system(size: 15, weight: .medium))
-                                Text(tr("Delete account")).font(.system(size: 15.5, weight: .semibold).monospacedDigit())
-                            }
-                            .foregroundStyle(DS.accentText)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 52)
-                            .background(FlowPalette.expense.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous)
-                                    .strokeBorder(FlowPalette.expense.opacity(0.24), lineWidth: 0.5)
                             )
-                            .contentShape(Rectangle())
+                            FormDivider()
+                            FormRow(
+                                title: owes ? tr("Owed now") : tr("Balance"),
+                                value: Fmt.money(balanceValue, currency, maskable: false),
+                                action: { activePad = .balance }
+                            )
+                            FormDivider()
+                            FormRow(title: tr("Currency"), showsChevron: true) {
+                                pickingCurrency = true
+                            } trailing: {
+                                HStack(spacing: 8) {
+                                    CurrencyBadge(code: currency, size: 22)
+                                    Text(currency)
+                                        .font(.system(size: 15, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(DS.textPrimary)
+                                }
+                            }
+                            if account != nil {
+                                FormDivider()
+                                Menu {
+                                    ForEach(AccountGroup.allCases) { item in
+                                        Button {
+                                            Haptics.selection()
+                                            group = item
+                                        } label: {
+                                            if group == item {
+                                                Label(item.displayName, systemImage: "checkmark")
+                                            } else {
+                                                Text(item.displayName)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    FormRow(title: tr("Group"), value: group.displayName, showsChevron: true)
+                                }
+                                .buttonStyle(RowPressButtonStyle())
+                            }
                         }
-                        .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
-                        .confirmationDialog(trf("Delete “%@”?", account.name),
-                                            isPresented: $confirmingDelete, titleVisibility: .visible) {
-                            Button(tr("Delete"), role: .destructive) {
-                                Haptics.medium()
+
+                        if account != nil {
+                            FormNote(text: tr("Changing this moves the opening balance; records stay as they are."))
+                        }
+
+                        FormCard {
+                            if showsCardNumber {
+                                FormTextRow(title: tr("Card number"), text: $cardNumber, prompt: tr("Optional"))
+                                FormDivider()
+                            }
+                            FormTextRow(title: tr("Type"), text: $typeLabel, prompt: tr("Optional"))
+                            FormDivider()
+                            FormTextRow(title: tr("Description"), text: $note, prompt: tr("Optional"))
+                        }
+
+                        if group == .credit {
+                            FormCard {
+                                FormRow(
+                                    title: tr("Credit limit"),
+                                    value: creditLimitValue.map { Fmt.money($0, currency, maskable: false) } ?? tr("Optional"),
+                                    isPlaceholder: creditLimitValue == nil,
+                                    action: { activePad = .creditLimit }
+                                )
+                                FormDivider()
+                                dayPickerRow(title: tr("Statement day"), selection: $billingDay)
+                                FormDivider()
+                                dayPickerRow(title: tr("Payment day"), selection: $repaymentDay)
+                            }
+                        }
+
+                        FormCard {
+                            FormToggleRow(title: tr("Count in net worth"), isOn: $counted)
+                            if account != nil {
+                                FormDivider()
+                                FormToggleRow(title: tr("Archived"), isOn: $archived)
+                            }
+                        }
+
+                        if canDelete, let account {
+                            DestructiveCardButton(
+                                title: tr("Delete account"),
+                                confirmTitle: trf("Delete “%@”?", account.name)
+                            ) {
+                                let target = account
                                 onDeleted?()
                                 dismissAll()
-                                context.delete(account)
-                                try? context.save()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                    guard !target.isDeleted, target.modelContext != nil else { return }
+                                    context.delete(target)
+                                    try? context.save()
+                                }
                             }
-                            Button(tr("Cancel"), role: .cancel) {}
                         }
                     }
+                    .padding(.horizontal, ModalBar<EmptyView, EmptyView>.margin)
+                    .padding(.bottom, 40)
                 }
-                .padding(.horizontal, Self.margin)
-                .padding(.bottom, 40)
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-        }
-        .background(DS.page)
-        .onAppear {
-            if account == nil { currency = app.baseCurrency }
-            if let account {
-                let id = account.id
-                let desc = FetchDescriptor<Transaction>(predicate: #Predicate {
-                    $0.account?.id == id || $0.transferAccount?.id == id
-                })
-                canDelete = ((try? context.fetchCount(desc)) ?? 1) == 0
-            }
-        }
-        #if os(iOS)
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                if focusedField != nil {
-                    Spacer()
-                    Button(tr("Done")) { focusedField = nil }
-                        .foregroundStyle(DS.accentText)
+            .background(DS.page)
+            .onAppear {
+                if account == nil { currency = app.baseCurrency }
+                if let account {
+                    let id = account.id
+                    let desc = FetchDescriptor<Transaction>(predicate: #Predicate {
+                        $0.account?.id == id || $0.transferAccount?.id == id
+                    })
+                    canDelete = ((try? context.fetchCount(desc)) ?? 1) == 0
                 }
             }
+            .sheet(isPresented: $pickingCurrency) {
+                CurrencyPickerSheet(selected: currency) { currency = $0 }
+                    #if os(iOS)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                    #endif
+            }
+            .sheet(item: $activePad) { field in
+                switch field {
+                case .balance:
+                    AmountPadSheet(
+                        title: owes ? tr("Owed now") : tr("Balance"),
+                        subtitle: trimmedName.isEmpty ? nil : trimmedName,
+                        currency: currency,
+                        initial: balanceValue,
+                        allowsZero: true,
+                        allowsNegative: !owes
+                    ) { if let v = $0 { balanceValue = v } }
+                    #if os(iOS)
+                    .presentationDetents([.height(440)])
+                    .presentationDragIndicator(.visible)
+                    #endif
+                case .creditLimit:
+                    AmountPadSheet(
+                        title: tr("Credit limit"),
+                        subtitle: trimmedName.isEmpty ? nil : trimmedName,
+                        currency: currency,
+                        initial: creditLimitValue,
+                        allowsZero: false,
+                        allowsEmpty: true
+                    ) { creditLimitValue = $0 }
+                    #if os(iOS)
+                    .presentationDetents([.height(440)])
+                    .presentationDragIndicator(.visible)
+                    #endif
+                }
+            }
         }
-        #endif
     }
 
-    fileprivate enum KeyboardKind { case text, amount, signedAmount, integer }
-
-    private var divider: some View {
-        Hairline(inset: 18)
-    }
-
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(spacing: 0) { content() }
-            .surfaceCard(radius: DS.radiusCard)
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 16).monospacedDigit())
-            .foregroundStyle(DS.textPrimary)
-            .fixedSize()
-    }
-
-    private func textRow(_ title: String, text: Binding<String>, prompt: String,
-                         keyboard: KeyboardKind = .text, field: Field) -> some View {
-        HStack(spacing: 14) {
-            label(title)
-            TextField("", text: text, prompt: Text(prompt).foregroundStyle(DS.textTertiary))
-                .textFieldStyle(.plain)
-                .font(.system(size: 16).monospacedDigit())
-                .foregroundStyle(DS.textSecondary)
-                .multilineTextAlignment(.trailing)
-                .autocorrectionDisabled()
-                .focused($focusedField, equals: field)
-                .submitLabel(.done)
-                .onSubmit { focusedField = nil }
-                .modifier(FieldKeyboard(kind: keyboard))
+    private func dayPickerRow(title: String, selection: Binding<Int?>) -> some View {
+        Menu {
+            Button {
+                Haptics.selection()
+                selection.wrappedValue = nil
+            } label: {
+                if selection.wrappedValue == nil {
+                    Label(tr("None"), systemImage: "checkmark")
+                } else {
+                    Text(tr("None"))
+                }
+            }
+            Divider()
+            ForEach(1...31, id: \.self) { day in
+                Button {
+                    Haptics.selection()
+                    selection.wrappedValue = day
+                } label: {
+                    if selection.wrappedValue == day {
+                        Label("\(day)", systemImage: "checkmark")
+                    } else {
+                        Text("\(day)")
+                    }
+                }
+            }
+        } label: {
+            FormRow(
+                title: title,
+                value: selection.wrappedValue.map(String.init) ?? tr("Optional"),
+                isPlaceholder: selection.wrappedValue == nil,
+                showsChevron: true
+            )
         }
-        .padding(.horizontal, 18)
-        .frame(minHeight: 54)
-    }
-
-    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) { label(title) }
-            .toggleStyle(.switch)
-            .tint(DS.accent)
-            .padding(.horizontal, 18)
-            .frame(minHeight: 54)
+        .buttonStyle(RowPressButtonStyle())
     }
 
     private func save() {
-        guard canSave, let balance else { return }
+        guard canSave else { return }
         let target = account ?? Account(name: trimmedName, kind: resolvedKind, currencyCode: currency)
         target.name = trimmedName
         target.group = group
         target.kind = resolvedKind
         target.cardNumber = cardNumber.trimmingCharacters(in: .whitespaces)
         target.typeLabel = typeLabel.trimmingCharacters(in: .whitespaces)
-        target.creditLimit = group == .credit ? parsedLimit.value : nil
-        target.billingDay = group == .credit ? parsedDay(billingText).value : nil
-        target.repaymentDay = group == .credit ? parsedDay(repaymentText).value : nil
+        target.creditLimit = group == .credit ? creditLimitValue : nil
+        target.billingDay = group == .credit ? billingDay : nil
+        target.repaymentDay = group == .credit ? repaymentDay : nil
         target.currencyCode = currency
         target.note = note
         target.includeInNetWorth = counted
         target.isArchived = archived
         target.updatedAt = Date()
-        let entered = owes ? -balance : balance
+        let entered = owes ? -balanceValue : balanceValue
         target.openingBalance += entered - currentBalance.rounded(2)
         if account == nil { context.insert(target) }
         try? context.save()
@@ -635,17 +518,5 @@ struct AccountForm: View {
 
     private func dismissAll() {
         if let onSaved { onSaved() } else { dismiss() }
-    }
-}
-
-private struct FieldKeyboard: ViewModifier {
-    let kind: AccountForm.KeyboardKind
-    func body(content: Content) -> some View {
-        switch kind {
-        case .text: content
-        case .amount: content.amountKeyboard()
-        case .signedAmount: content.signedAmountKeyboard()
-        case .integer: content.integerKeyboard()
-        }
     }
 }
