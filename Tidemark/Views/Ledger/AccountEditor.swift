@@ -432,7 +432,7 @@ struct AccountForm: View {
                         currency: currency,
                         initial: balanceValue,
                         allowsZero: true,
-                        allowsNegative: !owes
+                        allowsNegative: true
                     ) { if let v = $0 { balanceValue = v } }
                     #if os(iOS)
                     .presentationDetents([.height(440)])
