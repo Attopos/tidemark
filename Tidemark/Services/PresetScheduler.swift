@@ -53,11 +53,13 @@ enum PresetScheduler {
             for (index, date) in due {
                 let print = fingerprint(preset: preset.id, index: index)
                 if !existing.contains(print) {
-                    let record = makeRecord(from: preset, date: date, accounts: accounts, fingerprint: print)
+                    let record = makeRecord(from: preset, date: date, accounts: [:], fingerprint: print)
                     if let limit = preset.occurrenceLimit, preset.note.isEmpty {
                         record.note = "\(index + 1)/\(limit)"
                     }
                     context.insert(record)
+                    record.account = preset.accountID.flatMap { accounts[$0] }
+                    record.transferAccount = preset.transferAccountID.flatMap { accounts[$0] }
                     added += 1
                 }
                 preset.generatedThrough = index

@@ -331,18 +331,12 @@ struct CloudSyncSettingsView: View {
         SetupPage(title: tr("iCloud Sync")) {
             SetupCard {
                 SyncStatusView()
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 56)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 52)
                 if let last = sync?.lastActivity {
-                    SetupDivider(inset: 18)
+                    SetupDivider(inset: 16)
                     SetupRowLabel(title: tr("Last synced")) {
                         Text(Fmt.localizedDateTime(last)).font(DS.caption).foregroundStyle(DS.textSecondary)
-                    }
-                }
-                if let sync {
-                    SetupDivider(inset: 18)
-                    SetupRowLabel(title: tr("Sent / received")) {
-                        Text("↑\(sync.sentCount) ↓\(sync.receivedCount)").font(DS.caption).foregroundStyle(DS.textSecondary)
                     }
                 }
             }
@@ -461,19 +455,25 @@ struct LedgerImportReview: View {
                     }
                 }
                 .padding(.horizontal, DS.phoneMargin)
+                .padding(.top, 8)
                 .padding(.bottom, 28)
             }
             .background(DS.page)
             .phoneHeader {
                 PhoneHeader(title: tr("Import Data")) {
-                    if result == nil { Button(tr("Cancel")) { dismiss() } }
+                    if result == nil {
+                        PhoneBackButton()
+                    }
                 } trailing: {
                     if result != nil {
-                        Button(tr("Done")) { dismiss() }.fontWeight(.semibold)
+                        ModalCommitButton(title: tr("Done")) { dismiss() }
                     } else {
-                        Button(tr("Import")) { commit() }
-                            .fontWeight(.semibold)
-                            .disabled(preview == nil || (preview?.inserted ?? 0) + (preview?.updated ?? 0) == 0)
+                        ModalCommitButton(
+                            title: tr("Import"),
+                            enabled: preview != nil && (preview?.inserted ?? 0) + (preview?.updated ?? 0) > 0
+                        ) {
+                            commit()
+                        }
                     }
                 }
             }
@@ -527,10 +527,12 @@ struct ExportDataView: View {
     var body: some View {
         let count = selected.count
         SetupPage(title: tr("Export Data")) {
-            SetupCard {
-                SetupChoice(title: tr("All records"), selected: !onlyPeriod) { choose(false) }
-                SetupDivider(inset: 18)
-                SetupChoice(title: app.cashPeriod.title, selected: onlyPeriod) { choose(true) }
+            if app.cashPeriod.unit != .all {
+                SetupCard {
+                    SetupChoice(title: tr("All records"), selected: !onlyPeriod) { choose(false) }
+                    SetupDivider(inset: 16)
+                    SetupChoice(title: app.cashPeriod.title, selected: onlyPeriod) { choose(true) }
+                }
             }
             SetupNote(text: trf("%d records", count))
             SetupCard {
@@ -595,8 +597,32 @@ struct CurrencySettingsView: View {
 
     var body: some View {
         SetupPage(title: tr("Currency")) {
-            SetupChoices(options: AppState.baseCurrencies, selection: app.baseCurrency,
-                         title: { "\(Fmt.symbol(for: $0)) \($0)" }) { app.baseCurrency = $0 }
+            SetupCard {
+                ForEach(Array(AppState.baseCurrencies.enumerated()), id: \.offset) { index, code in
+                    if index > 0 { SetupDivider(inset: 56) }
+                    Button {
+                        Haptics.selection()
+                        app.baseCurrency = code
+                    } label: {
+                        HStack(spacing: 12) {
+                            CurrencyBadge(code: code, size: 28)
+                            Text("\(CurrencyCatalog.displayName(code)) (\(code))")
+                                .font(.system(size: 15.5, weight: .regular).monospacedDigit())
+                                .foregroundStyle(DS.textPrimary)
+                            Spacer()
+                            if app.baseCurrency == code {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(DS.accentText)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 52)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressButtonStyle())
+                }
+            }
         }
     }
 }
@@ -613,48 +639,32 @@ struct LanguageSettingsView: View {
 
 struct DefaultAccountView: View {
     @Environment(AppState.self) private var app
-    @Query(sort: \Account.createdAt) private var allAccounts: [Account]
     let kind: TransactionKind
-
-    private var accounts: [Account] {
-        allAccounts.filter { $0.isLedgerAccount && !$0.isArchived }
-    }
 
     private var selection: UUID? {
         kind == .income ? app.defaultIncomeAccountID : app.defaultExpenseAccountID
     }
 
     var body: some View {
-        SetupPage(title: kind == .income ? tr("Default income account") : tr("Default expense account")) {
-            SetupCard {
-                SetupChoice(title: tr("Last used"), selected: selection == nil) {
-                    if kind == .income { app.defaultIncomeAccountID = nil } else { app.defaultExpenseAccountID = nil }
-                }
-                ForEach(accounts) { account in
-                    SetupDivider(inset: 56)
-                    Button {
-                        Haptics.selection()
-                        if kind == .income { app.defaultIncomeAccountID = account.id }
-                        else { app.defaultExpenseAccountID = account.id }
-                    } label: {
-                        HStack(spacing: 12) {
-                            AccountIcon(account: account, size: 28)
-                            Text(account.name)
-                                .font(.system(size: 15.5).monospacedDigit())
-                                .foregroundStyle(DS.textPrimary)
-                            Spacer(minLength: 8)
-                            if selection == account.id {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(DS.accentText)
-                            }
-                        }
-                        .frame(minHeight: 52)
-                        .padding(.horizontal, 16)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(RowPressButtonStyle())
-                }
+        AccountPickerList(
+            selected: selection,
+            emptyOptionTitle: tr("Last used"),
+            onSelectEmpty: {
+                Haptics.selection()
+                if kind == .income { app.defaultIncomeAccountID = nil } else { app.defaultExpenseAccountID = nil }
+            }
+        ) { account in
+            Haptics.selection()
+            if kind == .income { app.defaultIncomeAccountID = account.id }
+            else { app.defaultExpenseAccountID = account.id }
+        }
+        .padding(.top, 6)
+        .background(DS.page)
+        .phoneHeader {
+            PhoneHeader(title: kind == .income ? tr("Default income account") : tr("Default expense account")) {
+                PhoneBackButton()
+            } trailing: {
+                EmptyView()
             }
         }
     }

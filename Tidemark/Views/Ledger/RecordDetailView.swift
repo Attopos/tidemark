@@ -8,7 +8,6 @@ struct RecordDetailView: View {
     @Bindable var transaction: Transaction
 
     @State private var editingField: RecordField?
-    @State private var confirmingDelete = false
 
     private struct Row: Identifiable {
         let label: String
@@ -16,6 +15,7 @@ struct RecordDetailView: View {
         var isPlaceholder = false
         var tint: Color? = nil
         var account: Account? = nil
+        var currencyBadge: String? = nil
         var field: RecordField?
         var opensEditor: Bool { field != nil }
         var id: String { label }
@@ -89,7 +89,7 @@ struct RecordDetailView: View {
             Row(label: tr("Date"), value: Fmt.localizedDateTime(transaction.date), field: .date),
             Row(label: tr("Amount"), value: Fmt.money(transaction.amount, transaction.currencyCode),
                 tint: amountColor, field: .amount),
-            Row(label: tr("Currency"), value: currencyText, field: .currency),
+            Row(label: tr("Currency"), value: currencyText, currencyBadge: transaction.currencyCode, field: .currency),
         ]
         if isTransfer {
             second.append(Row(label: tr("From account"), value: accountText(transaction.account),
@@ -133,46 +133,51 @@ struct RecordDetailView: View {
 
     var body: some View {
         let _ = amountsHidden
-        VStack(spacing: 0) {
-            header
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    heroCard
-                    ForEach(Array(groups.enumerated()), id: \.offset) { _, rows in card(rows) }
-                    if transaction.canBeExcluded { excludeCard }
-                    deleteCard
+        if transaction.isDeleted || transaction.modelContext == nil {
+            Color.clear
+        } else {
+            VStack(spacing: 0) {
+                ModalBar(title: tr("Record Details"), leading: .close)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        heroCard
+                        ForEach(Array(groups.enumerated()), id: \.offset) { _, rows in card(rows) }
+                        if transaction.canBeExcluded { excludeCard }
+                        DestructiveCardButton(
+                            title: tr("Delete"),
+                            confirmTitle: trf("Delete %@?", Fmt.money(transaction.amount, transaction.currencyCode))
+                        ) {
+                            let target = transaction
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                guard !target.isDeleted, target.modelContext != nil else { return }
+                                context.delete(target)
+                                try? context.save()
+                            }
+                        }
+                    }
+                    .padding(.horizontal, margin)
+                    .padding(.top, 4)
+                    .padding(.bottom, 40)
                 }
-                .padding(.horizontal, margin)
-                .padding(.top, 4)
-                .padding(.bottom, 40)
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
-        }
-        .background(DS.page)
-        #if os(macOS)
-        .frame(width: 480, height: 680)
-        #endif
-        .sheet(item: $editingField) { field in
-            RecordFieldEditor(transaction: transaction, field: field)
-                #if os(iOS)
-                .presentationDetents(field.detents)
-                .presentationDragIndicator(.visible)
-                #endif
-        }
-        #if DEBUG && os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: PerfProbe.openField)) { note in
-            if let raw = note.object as? String, let field = RecordField(rawValue: raw) { open(field) }
-        }
-        #endif
-        .confirmationDialog(trf("Delete %@?", Fmt.money(transaction.amount, transaction.currencyCode)),
-                            isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button(tr("Delete"), role: .destructive) {
-                Haptics.medium()
-                context.delete(transaction)
-                try? context.save()
-                dismiss()
+            .background(DS.page)
+            #if os(macOS)
+            .frame(width: 480, height: 680)
+            #endif
+            .sheet(item: $editingField) { field in
+                RecordFieldEditor(transaction: transaction, field: field)
+                    #if os(iOS)
+                    .presentationDetents(field.detents)
+                    .presentationDragIndicator(.visible)
+                    #endif
             }
-            Button(tr("Cancel"), role: .cancel) {}
+            #if DEBUG && os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: PerfProbe.openField)) { note in
+                if let raw = note.object as? String, let field = RecordField(rawValue: raw) { open(field) }
+            }
+            #endif
         }
     }
 
@@ -180,34 +185,8 @@ struct RecordDetailView: View {
         #if os(iOS)
         DS.phoneMargin
         #else
-        22
+        20
         #endif
-    }
-
-    private var header: some View {
-        ZStack {
-            Text(tr("Record Details"))
-                .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                .foregroundStyle(DS.textPrimary)
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(DS.textPrimary)
-                        .frame(width: 34, height: 34)
-                        .background(DS.tile)
-                        .clipShape(Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PressOpacityButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel(tr("Close"))
-                Spacer()
-            }
-        }
-        .padding(.horizontal, margin)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
     }
 
     private var heroCard: some View {
@@ -302,6 +281,8 @@ struct RecordDetailView: View {
             Spacer(minLength: 12)
             if let account = row.account {
                 AccountIcon(account: account, size: 22)
+            } else if let code = row.currencyBadge {
+                CurrencyBadge(code: code, size: 22)
             }
             Text(row.value)
                 .font(.system(size: 15, weight: row.isPlaceholder ? .regular : .medium).monospacedDigit())
@@ -321,43 +302,17 @@ struct RecordDetailView: View {
     }
 
     private var excludeCard: some View {
-        Toggle(isOn: Binding(get: { transaction.excludeFromStats },
-                             set: { _ in
-                                 Haptics.selection()
-                                 transaction.toggleExcluded(in: context)
-                             })) {
-            Text(transaction.kind == .income ? tr("Exclude from income") : tr("Exclude from expense"))
-                .font(.system(size: 15, weight: .medium).monospacedDigit())
-                .foregroundStyle(DS.textPrimary)
+        FormCard {
+            FormToggleRow(
+                title: transaction.kind == .income ? tr("Exclude from income") : tr("Exclude from expense"),
+                isOn: Binding(
+                    get: { transaction.excludeFromStats },
+                    set: { _ in
+                        Haptics.selection()
+                        transaction.toggleExcluded(in: context)
+                    }
+                )
+            )
         }
-        .toggleStyle(.switch)
-        .tint(DS.accent)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(minHeight: 52)
-        .surfaceCard(radius: DS.radiusCard)
-    }
-
-    private var deleteCard: some View {
-        let shape = RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous)
-        return Button {
-            Haptics.light()
-            confirmingDelete = true
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "trash")
-                    .font(.system(size: 15, weight: .medium))
-                Text(tr("Delete"))
-                    .font(.system(size: 15.5, weight: .semibold).monospacedDigit())
-            }
-            .foregroundStyle(DS.accentText)
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(FlowPalette.expense.opacity(0.08))
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(FlowPalette.expense.opacity(0.24), lineWidth: 0.5))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
     }
 }

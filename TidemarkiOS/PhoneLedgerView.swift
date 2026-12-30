@@ -118,12 +118,17 @@ private struct PhoneLedgerPage: View {
         }
         .background(DS.page)
         .sheet(item: $editing) { RecordDetailView(transaction: $0) }
-        .confirmationDialog(deleting.map { trf("Delete %@?", Fmt.money($0.amount, $0.currencyCode)) } ?? tr("Delete this record?"),
-                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible) {
+        .confirmationDialog(
+            deleting.flatMap { !$0.isDeleted && $0.modelContext != nil ? trf("Delete %@?", Fmt.money($0.amount, $0.currencyCode)) : nil } ?? tr("Delete this record?"),
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible
+        ) {
             Button(tr("Delete"), role: .destructive) {
-                if let record = deleting { delete(record) }
+                let record = deleting
                 deleting = nil
+                if let record, !record.isDeleted, record.modelContext != nil {
+                    delete(record)
+                }
             }
             Button(tr("Cancel"), role: .cancel) { deleting = nil }
         }
@@ -292,23 +297,11 @@ private struct AddRecordButton: View {
     @State private var creating = false
 
     var body: some View {
-        Button {
-            Haptics.light()
+        FloatingAddButton {
             creating = true
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 24, weight: .semibold).monospacedDigit())
-                .foregroundStyle(DS.heroInk)
-                .frame(width: 56, height: 56)
-                .background(DS.accent)
-                .clipShape(Circle())
-                .shadow(color: DS.accent.opacity(0.35), radius: 14, y: 6)
-                .contentShape(Circle())
         }
-        .buttonStyle(PressOpacityButtonStyle(scale: 0.92))
         .padding(.trailing, DS.phoneMargin)
         .padding(.bottom, 18)
-        .accessibilityLabel(tr("Add record"))
         .sheet(isPresented: $creating) {
             QuickEntryView(defaultDate: defaultDate)
                 .presentationDetents([.large])

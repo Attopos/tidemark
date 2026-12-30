@@ -8,11 +8,30 @@ struct PortfolioView: View {
     @Query private var allHoldings: [Holding]
     @Query private var rates: [CurrencyRate]
 
+    private enum ConfirmAction: Identifiable {
+        case close(Holding, String)
+        case delete(Holding, String)
+
+        var id: String {
+            switch self {
+            case .close(let h, _): return "close-\(h.id)"
+            case .delete(let h, _): return "del-\(h.id)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .close(_, let name): return trf("Mark “%@” as sold?", name)
+            case .delete(_, let name): return trf("Delete “%@”?", name)
+            }
+        }
+    }
+
     @State private var editingHolding: Holding?
+    @State private var editingMeta: Holding?
+    @State private var creatingHolding = false
     @State private var renamingID: UUID?
-    @State private var pendingDelete: Holding?
-    @State private var pendingClose: Holding?
-    @State private var deleteConfirmPresented = false
+    @State private var confirmAction: ConfirmAction?
 
     typealias Row = PortfolioRow
     typealias ExposureGroup = PortfolioExposureGroup
@@ -59,35 +78,40 @@ struct PortfolioView: View {
         .sheet(item: $editingHolding) { holding in
             BalanceSheet(holding: holding)
         }
-        .confirmationDialog(
-            trf("Mark “%@” as sold?", pendingClose?.asset?.displayName ?? ""),
-            isPresented: Binding(get: { pendingClose != nil }, set: { if !$0 { pendingClose = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button(tr("Mark as sold"), role: .destructive) {
-                if let holding = pendingClose {
-                    holding.close(on: Date(), source: .manual, in: context)
-                    try? context.save()
-                }
-                pendingClose = nil
-            }
-            Button(tr("Cancel"), role: .cancel) { pendingClose = nil }
+        .sheet(item: $editingMeta) { holding in
+            HoldingEditorSheet(holding: holding)
+        }
+        .sheet(isPresented: $creatingHolding) {
+            HoldingEditorSheet(holding: nil)
         }
         .confirmationDialog(
-            trf("Delete “%@”?", pendingDelete?.asset?.displayName ?? ""),
-            isPresented: $deleteConfirmPresented,
+            confirmAction?.title ?? "",
+            isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } }),
             titleVisibility: .visible
         ) {
-            Button(tr("Delete"), role: .destructive) {
-                if let holding = pendingDelete {
-                    context.delete(holding)
-                    try? context.save()
+            if let action = confirmAction {
+                switch action {
+                case .close(let holding, _):
+                    Button(tr("Mark as sold"), role: .destructive) {
+                        confirmAction = nil
+                        guard !holding.isDeleted, holding.modelContext != nil else { return }
+                        holding.close(on: Date(), source: .manual, in: context)
+                        try? context.save()
+                    }
+                case .delete(let holding, _):
+                    Button(tr("Delete"), role: .destructive) {
+                        confirmAction = nil
+                        guard !holding.isDeleted, holding.modelContext != nil else { return }
+                        context.delete(holding)
+                        try? context.save()
+                    }
                 }
-                pendingDelete = nil
             }
-            Button(tr("Cancel"), role: .cancel) { pendingDelete = nil }
+            Button(tr("Cancel"), role: .cancel) { confirmAction = nil }
         } message: {
-            Text(tr("Its valuation history is removed too. To keep the history, use Mark as sold."))
+            if case .delete = confirmAction {
+                Text(tr("Its valuation history is removed too. To keep the history, use Mark as sold."))
+            }
         }
     }
 
@@ -100,12 +124,17 @@ struct PortfolioView: View {
                     .foregroundStyle(DS.textPrimary)
                 Spacer()
                 currencyPicker
+                lockButton
                 if !compact {
                     importButton
+                    addButton
                 }
             }
             if compact {
-                importButton
+                HStack(spacing: 8) {
+                    importButton
+                    addButton
+                }
             }
         }
         .padding(.bottom, 6)
@@ -119,8 +148,30 @@ struct PortfolioView: View {
         .help(tr("Display currency for totals and allocation"))
     }
 
+    private var lockButton: some View {
+        Button {
+            app.portfolioCreationLocked.toggle()
+        } label: {
+            Image(systemName: app.portfolioCreationLocked ? "lock.fill" : "lock.open")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(app.portfolioCreationLocked ? DS.accentText : DS.textSecondary)
+                .frame(width: 32, height: 32)
+                .background(app.portfolioCreationLocked ? DS.accentDark : DS.tile)
+                .clipShape(Circle())
+        }
+        .buttonStyle(PressOpacityButtonStyle())
+        .help(app.portfolioCreationLocked
+              ? tr("Locked · Screenshots only update existing holdings")
+              : tr("Unlocked · Screenshots can add new holdings"))
+    }
+
     private var importButton: some View {
         Button(tr("Import screenshot")) { app.ocrImportPresented = true }
+            .buttonStyle(GhostButtonStyle())
+    }
+
+    private var addButton: some View {
+        Button(tr("Add holding")) { creatingHolding = true }
             .buttonStyle(AccentButtonStyle())
     }
 
@@ -132,13 +183,18 @@ struct PortfolioView: View {
             Text(tr("No holdings yet"))
                 .font(.system(size: 19, weight: .regular).monospacedDigit())
                 .foregroundStyle(DS.textPrimary)
-            Text(tr("Import a holdings screenshot to get started."))
+            Text(tr("Add your holdings manually first, then update their latest prices anytime with a screenshot."))
                 .font(DS.body)
                 .foregroundStyle(DS.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
-            importButton
-                .padding(.top, 4)
+            HStack(spacing: 10) {
+                addButton
+                if !app.portfolioCreationLocked {
+                    importButton
+                }
+            }
+            .padding(.top, 4)
             #if os(macOS)
             Button(tr("Restore from backup…")) { app.restoreBackup(context) }
                 .buttonStyle(GhostButtonStyle())
@@ -359,13 +415,15 @@ struct PortfolioView: View {
                 }
             }
         }
+        Button(tr("Edit…")) { editingMeta = row.holding }
         Button(tr("Rename…")) { renamingID = row.id }
         Button(tr("Update balance…")) { editingHolding = row.holding }
-        Button(tr("Mark as sold")) { pendingClose = row.holding }
+        Button(tr("Mark as sold")) {
+            confirmAction = .close(row.holding, row.holding.asset?.displayName ?? row.name)
+        }
         Divider()
         Button(tr("Delete holding"), role: .destructive) {
-            pendingDelete = row.holding
-            deleteConfirmPresented = true
+            confirmAction = .delete(row.holding, row.holding.asset?.displayName ?? row.name)
         }
     }
 
@@ -567,114 +625,12 @@ struct PortfolioView: View {
     }
 }
 
-struct BalanceSheet: View {
-    let holding: Holding
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var context
-
-    @State private var amountText: String
-    @State private var date = Date()
-    @FocusState private var amountFocused: Bool
-
-    init(holding: Holding) {
-        self.holding = holding
-        let latest = holding.snapshots.max(by: { $0.date < $1.date })?.marketValue
-        _amountText = State(initialValue: latest.map { NSDecimalNumber(decimal: $0.rounded(2)).stringValue } ?? "")
-    }
-
-    private var parsedAmount: Decimal? {
-        AlipayScreenshotParser.extractNumber(amountText)?.value
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Button(tr("Cancel")) { dismiss() }
-                    .buttonStyle(GhostButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                Text(tr("Update balance"))
-                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(DS.textPrimary)
-                Spacer()
-                Button(tr("Save")) { save() }
-                    .buttonStyle(AccentButtonStyle())
-                    .disabled(parsedAmount == nil)
-                    .keyboardShortcut(.defaultAction)
-            }
-            Text(holding.asset?.displayName ?? "—")
-                .font(.system(size: 15, weight: .medium).monospacedDigit())
-                .foregroundStyle(DS.textSecondary)
-                .lineLimit(2)
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Text("\(tr("Amount")) (\(Fmt.symbol(for: holding.asset?.currencyCode ?? "CNY")))")
-                        .font(.system(size: 15.5).monospacedDigit())
-                        .foregroundStyle(DS.textPrimary)
-                    Spacer()
-                    TextField("0.00", text: $amountText)
-                        .textFieldStyle(.plain)
-                        .amountKeyboard()
-                        .font(DS.money(18, weight: .semibold))
-                        .foregroundStyle(DS.textPrimary)
-                        .multilineTextAlignment(.trailing)
-                        .focused($amountFocused)
-                        .frame(maxWidth: 180)
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 52)
-                Hairline(inset: 16)
-                DatePicker(tr("Valuation date"), selection: $date, displayedComponents: .date)
-                    .font(.system(size: 15.5).monospacedDigit())
-                    .tint(DS.accentText)
-                    .padding(.horizontal, 16)
-                    .frame(height: 52)
-            }
-            .surfaceCard(radius: DS.radiusCard)
-            Spacer(minLength: 0)
-        }
-        #if os(macOS)
-        .padding(22)
-        .frame(width: 420, height: 260)
-        #else
-        .padding(.horizontal, DS.phoneMargin)
-        .padding(.top, 20)
-        .padding(.bottom, 24)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                if amountFocused {
-                    Spacer()
-                    Button(tr("Done")) { amountFocused = false }
-                        .foregroundStyle(DS.accentText)
-                }
-            }
-        }
-        #endif
-        .background(DS.page)
-        .onAppear { Task { @MainActor in amountFocused = true } }
-    }
-
-    private func save() {
-        guard let value = parsedAmount else { return }
-        let calendar = Calendar.current
-        if let sameDay = holding.snapshots.first(where: { calendar.isDate($0.date, inSameDayAs: date) }) {
-            sameDay.marketValue = value
-            sameDay.sourceRaw = DataSource.manual.rawValue
-        } else {
-            context.insert(HoldingSnapshot(holding: holding, date: date, marketValue: value, source: .manual))
-        }
-        holding.lastUpdated = Date()
-        try? context.save()
-        dismiss()
-    }
-}
-
 private struct HistoryPanel: View {
     let points: [PortfolioValuation.HistoryPoint]
     let currency: String
 
     var body: some View {
-        Panel(title: tr("History"), icon: "chart.xyaxis.line") {
+        Panel(title: tr("History")) {
             Text(trf("%d valuation days", points.count))
                 .font(DS.caption)
                 .foregroundStyle(DS.textSecondary)
@@ -690,11 +646,14 @@ struct PortfolioHistoryChart: View {
     let currency: String
 
     private var domain: ClosedRange<Double> {
-        let values = points.map { $0.total.doubleValue }
+        let values = points.map { $0.total.doubleValue }.filter(\.isFinite)
         let low = values.min() ?? 0
         let high = values.max() ?? 1
-        let pad = max((high - low) * 0.15, high * 0.01, 1)
-        return max(0, low - pad)...(high + pad)
+        let span = max(high - low, 0)
+        let pad = max(span * 0.15, Swift.abs(high) * 0.01, 1)
+        let lower = low >= 0 ? max(0, low - pad) : (low - pad)
+        let upper = max(lower + 1, high + pad)
+        return lower...upper
     }
 
     var body: some View {

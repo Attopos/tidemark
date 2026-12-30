@@ -974,7 +974,7 @@ struct PhoneNetTrendCard: View {
                         }
                     }
                     .chartXSelection(value: $selected)
-                    .chartXScale(domain: period.start...period.end())
+                    .chartXScale(domain: period.start...max(period.end(), period.start.addingTimeInterval(60)))
                     .chartYScale(domain: .automatic(includesZero: false))
                     .phoneChartAxes(starts: starts, period: period, code: code)
                     .frame(height: 165)
@@ -1089,29 +1089,14 @@ struct PhoneRangeSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Text(tr("Custom range"))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(DS.textPrimary)
-                HStack {
-                    Button(tr("Cancel")) { dismiss() }
-                        .foregroundStyle(DS.textSecondary)
-                        .buttonStyle(PressOpacityButtonStyle())
-                    Spacer()
-                    Button(tr("Done")) {
-                        Haptics.success()
-                        apply(CashPeriod(from: from, through: to))
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(DS.accentText)
-                    .buttonStyle(PressOpacityButtonStyle())
+        VStack(spacing: 14) {
+            ModalBar(title: tr("Custom range"), leading: .close) {
+                ModalCommitButton(title: tr("Done")) {
+                    Haptics.success()
+                    apply(CashPeriod(from: from, through: to))
+                    dismiss()
                 }
-                .font(.system(size: 16))
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
 
             HStack(spacing: 8) {
                 presetButton(tr("Last 7 days"), days: 7)
@@ -1119,20 +1104,19 @@ struct PhoneRangeSheet: View {
                 presetButton(tr("Last 90 days"), days: 90)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, ModalBar<EmptyView, EmptyView>.margin)
 
-            VStack(spacing: 0) {
+            FormCard {
                 DatePicker(tr("Start"), selection: $from, displayedComponents: .date)
-                    .padding(.horizontal, 18)
-                    .frame(height: 54)
-                Hairline(inset: 18)
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
+                FormDivider()
                 DatePicker(tr("End"), selection: $to, in: from..., displayedComponents: .date)
-                    .padding(.horizontal, 18)
-                    .frame(height: 54)
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
             }
             .tint(DS.accentText)
-            .surfaceCard(radius: DS.radiusCard)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, ModalBar<EmptyView, EmptyView>.margin)
             Spacer(minLength: 0)
         }
         .background(DS.page)
@@ -1148,9 +1132,9 @@ struct PhoneRangeSheet: View {
             Text(title)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(DS.textSecondary)
-                .padding(.horizontal, 11)
+                .padding(.horizontal, 12)
                 .frame(height: 32)
-                .background(Capsule().fill(DS.panel))
+                .background(Capsule().fill(DS.tile))
         }
         .buttonStyle(PressOpacityButtonStyle())
     }
@@ -1194,35 +1178,14 @@ struct PhoneRecordsSheet: View {
             }
             : base
         VStack(spacing: 0) {
-            ZStack {
-                Text(headerTitle)
-                    .font(.system(size: 16, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(DS.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .padding(.horizontal, 74)
-                HStack {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(DS.textPrimary)
-                            .frame(width: 34, height: 34)
-                            .background(DS.tile)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(PressOpacityButtonStyle())
-                    Spacer()
-                    PhoneChip(text: sortMode == .date ? tr("By date") : tr("By amount"),
-                              symbol: "arrow.up.arrow.down", active: sortMode == .amount) {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            sortMode = sortMode == .date ? .amount : .date
-                        }
+            ModalBar(title: headerTitle, leading: .close) {
+                PhoneChip(text: sortMode == .date ? tr("By date") : tr("By amount"),
+                          symbol: "arrow.up.arrow.down", active: sortMode == .amount) {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        sortMode = sortMode == .date ? .amount : .date
                     }
                 }
             }
-            .padding(.horizontal, DS.phoneMargin)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
 
             ScrollView {
                 VStack(spacing: 0) {

@@ -14,83 +14,113 @@ struct ScreenshotImportFlow: View {
     @State private var session: ScreenshotImportSession?
     @State private var showFilePicker = false
     @State private var dropTargeted = false
+    @State private var creatingHolding = false
     #if os(iOS)
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var loadingPhotos = false
     #endif
 
+    private var activeHoldings: [Holding] {
+        allHoldings.filter { !$0.isDeleted && $0.modelContext != nil && $0.isActive }
+    }
+
+    private var saveableCount: Int {
+        guard let session else { return 0 }
+        return session.holdings.filter { item in
+            guard item.include else { return false }
+            if session.creationLocked && item.matchedHoldingID == nil { return false }
+            if !item.marketValue.isEmpty { return true }
+            let matchedQty = item.matchedHoldingID.flatMap { id in activeHoldings.first { $0.id == id }?.quantity }
+            return !item.unitNAV.isEmpty && (!item.quantity.isEmpty || matchedQty != nil)
+        }.count
+    }
+
+    private var closingCount: Int {
+        guard let session else { return 0 }
+        let updated = session.matchedHoldingIDs
+        return session.missing.filter { $0.close && !updated.contains($0.id) }.count
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .medium).monospacedDigit())
-                        .foregroundStyle(DS.textPrimary)
-                        .frame(width: 36, height: 36)
-                        .background(DS.tile)
-                        .clipShape(Circle())
-                        .contentShape(Circle())
+            ModalBar(
+                title: app.portfolioCreationLocked ? tr("Update prices") : tr("Import screenshot"),
+                leading: .close
+            ) {
+                if let session, session.phase == .review {
+                    ModalCommitButton(
+                        title: saveableCount > 0 ? trf("Save (%d)", saveableCount) : tr("Save"),
+                        enabled: saveableCount > 0 || closingCount > 0
+                    ) {
+                        session.commit(into: context)
+                    }
                 }
-                .buttonStyle(PressOpacityButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel(tr("Close"))
             }
-            .padding(.horizontal, reviewMargin)
-            .padding(.top, 14)
+
+            lockBar
+                .padding(.horizontal, reviewMargin)
+                .padding(.bottom, 10)
 
             Group {
                 if let session {
                     switch session.phase {
                     case .recognizing:
-                        ProgressView().controlSize(.small)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        VStack(spacing: 12) {
+                            ProgressView()
+                            Text(tr("Recognizing text (Simplified Chinese + English)…"))
+                                .font(DS.caption)
+                                .foregroundStyle(DS.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     case .review:
-                        OCRReviewStage(session: session,
-                                       onSave: { session.commit(into: context) },
-                                       onCancel: { dismiss() })
+                        OCRReviewStage(
+                            session: session,
+                            activeHoldings: activeHoldings
+                        )
                     case .saving:
                         VStack(spacing: 12) {
-                            ProgressView().controlSize(.small)
-                            Text(tr("Saving holdings…")).font(DS.body).foregroundStyle(DS.textSecondary)
+                            ProgressView()
+                            Text(tr("Saving holdings…"))
+                                .font(DS.body)
+                                .foregroundStyle(DS.textSecondary)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     case .done:
                         VStack(spacing: 14) {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 36).monospacedDigit())
-                                .foregroundStyle(DS.accentText)
+                                .font(.system(size: 38).monospacedDigit())
+                                .foregroundStyle(FlowPalette.income)
                             Text(tr("Saved to Portfolio"))
-                                .font(.system(size: 18, weight: .medium).monospacedDigit())
+                                .font(.system(size: 18, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(DS.textPrimary)
                             Text(session.savedSummary)
-                                .font(DS.body)
+                                .font(DS.caption)
                                 .foregroundStyle(DS.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
                             Button(tr("Done")) { dismiss() }
                                 .buttonStyle(AccentButtonStyle())
                                 .keyboardShortcut(.defaultAction)
+                                .padding(.top, 4)
                             Spacer()
                         }
                         .frame(maxWidth: .infinity)
                     case .failed(let message):
-                        VStack(spacing: 12) {
-                            Image(systemName: "exclamationmark.triangle")
-                                .font(.system(size: 28).monospacedDigit())
-                                .foregroundStyle(DS.negative)
-                            Text(message)
-                                .font(DS.body)
-                                .foregroundStyle(DS.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: 520)
-                            HStack {
+                        EmptyStateView(
+                            icon: "exclamationmark.triangle",
+                            title: tr("Recognition failed"),
+                            subtitle: message
+                        ) {
+                            HStack(spacing: 10) {
                                 Button(tr("Try another image…")) { self.session = nil }
                                     .buttonStyle(GhostButtonStyle())
                                 Button(tr("Close")) { dismiss() }
                                     .buttonStyle(AccentButtonStyle())
                             }
+                            .padding(.top, 4)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(maxHeight: .infinity)
                     }
                 } else {
                     pickStage
@@ -99,12 +129,20 @@ struct ScreenshotImportFlow: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         #if os(macOS)
-        .frame(width: 1020, height: 700)
+        .frame(width: 980, height: 680)
         #endif
-        .background(DS.bgPrimary)
-        .fileImporter(isPresented: $showFilePicker,
-                      allowedContentTypes: [.png, .jpeg, .tiff, .heic, .image],
-                      allowsMultipleSelection: true) { result in
+        .background(DS.page)
+        .sheet(isPresented: $creatingHolding) {
+            HoldingEditorSheet(holding: nil)
+                #if os(iOS)
+                .presentationDragIndicator(.visible)
+                #endif
+        }
+        .fileImporter(
+            isPresented: $showFilePicker,
+            allowedContentTypes: [.png, .jpeg, .tiff, .heic, .image],
+            allowsMultipleSelection: true
+        ) { result in
             if case .success(let urls) = result {
                 let images = urls.compactMap { url -> PlatformImage? in
                     let scoped = url.startAccessingSecurityScopedResource()
@@ -133,10 +171,41 @@ struct ScreenshotImportFlow: View {
         }
     }
 
+    private var lockBar: some View {
+        Button {
+            Haptics.selection()
+            app.portfolioCreationLocked.toggle()
+            session?.setCreationLocked(app.portfolioCreationLocked)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: app.portfolioCreationLocked ? "lock.fill" : "lock.open")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(app.portfolioCreationLocked ? DS.accentText : DS.textSecondary)
+                Text(app.portfolioCreationLocked
+                     ? tr("Locked · Only updates existing holdings")
+                     : tr("Unlocked · Screenshots can add new holdings"))
+                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(DS.textPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(app.portfolioCreationLocked ? tr("Locked") : tr("Unlocked"))
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(app.portfolioCreationLocked ? DS.accentText : DS.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(app.portfolioCreationLocked ? DS.accentDark : DS.tile))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 38)
+            .surfaceCard(radius: DS.radiusInner)
+        }
+        .buttonStyle(PressOpacityButtonStyle(scale: 0.99))
+    }
+
     private func start(_ images: [PlatformImage]) {
-        let newSession = ScreenshotImportSession(images: images)
+        let newSession = ScreenshotImportSession(images: images, creationLocked: app.portfolioCreationLocked)
         session = newSession
-        let holdings = allHoldings
+        let holdings = allHoldings.filter { !$0.isDeleted && $0.modelContext != nil }
         Task { await newSession.run(existingHoldings: holdings) }
     }
 
@@ -201,187 +270,317 @@ struct ScreenshotImportFlow: View {
     private var pickStage: some View {
         VStack(spacing: 16) {
             Spacer()
-            Image(systemName: "text.viewfinder")
-                .font(.system(size: 38, weight: .light).monospacedDigit())
-                .foregroundStyle(dropTargeted ? DS.accentText : DS.textTertiary)
-            HStack(spacing: 10) {
-                #if os(macOS)
-                Button(tr("Choose images…")) { showFilePicker = true }
-                    .buttonStyle(AccentButtonStyle())
-                Button(tr("Paste from clipboard")) { pasteFromClipboard() }
-                    .buttonStyle(GhostButtonStyle())
-                #else
-                if loadingPhotos {
-                    ProgressView().controlSize(.regular)
-                } else {
-                    PhotosPicker(selection: $photoItems, maxSelectionCount: 10, matching: .images) {
-                        Text(tr("Choose screenshots…"))
-                    }
-                    .buttonStyle(AccentButtonStyle())
-                    Button(tr("Files…")) { showFilePicker = true }
+            if app.portfolioCreationLocked && activeHoldings.isEmpty {
+                EmptyStateView(
+                    icon: "lock.shield",
+                    title: tr("No active holdings to update"),
+                    subtitle: tr("Creation lock is on. Add your holdings manually first, then import screenshots to update their prices.")
+                ) {
+                    HStack(spacing: 10) {
+                        Button(tr("Add holding")) {
+                            Haptics.light()
+                            creatingHolding = true
+                        }
+                        .buttonStyle(AccentButtonStyle())
+                        Button(tr("Unlock")) {
+                            Haptics.selection()
+                            app.portfolioCreationLocked = false
+                        }
                         .buttonStyle(GhostButtonStyle())
+                    }
+                    .padding(.top, 4)
                 }
-                #endif
+                .surfaceCard(radius: DS.radiusCard)
+                .padding(.horizontal, reviewMargin)
+            } else {
+                VStack(spacing: 14) {
+                    Image(systemName: "text.viewfinder")
+                        .font(.system(size: 36, weight: .light))
+                        .foregroundStyle(dropTargeted ? DS.accentText : DS.textSecondary)
+                        .frame(width: 68, height: 68)
+                        .background(DS.tile)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+                    Text(app.portfolioCreationLocked ? tr("Update holding prices") : tr("Import holdings screenshot"))
+                        .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(DS.textPrimary)
+
+                    Text(tr("Supports Alipay Funds, Binance, and brokerage screenshots. Matched holdings update automatically."))
+                        .font(DS.caption)
+                        .foregroundStyle(DS.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+
+                    HStack(spacing: 10) {
+                        #if os(macOS)
+                        Button(tr("Choose images…")) { showFilePicker = true }
+                            .buttonStyle(AccentButtonStyle())
+                        Button(tr("Paste from clipboard")) { pasteFromClipboard() }
+                            .buttonStyle(GhostButtonStyle())
+                        #else
+                        if loadingPhotos {
+                            ProgressView()
+                        } else {
+                            PhotosPicker(selection: $photoItems, maxSelectionCount: 10, matching: .images) {
+                                Text(tr("Choose screenshots…"))
+                            }
+                            .buttonStyle(AccentButtonStyle())
+                            Button(tr("Files…")) { showFilePicker = true }
+                                .buttonStyle(GhostButtonStyle())
+                        }
+                        #endif
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(28)
+                .frame(maxWidth: 460)
+                .surfaceCard(radius: DS.radiusCard)
+                .padding(.horizontal, reviewMargin)
             }
             Spacer()
         }
         .frame(maxWidth: .infinity)
-        .padding(30)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(dropTargeted ? DS.accent : DS.border,
-                              style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
-                .padding(24)
-        )
     }
 }
 
 #if os(macOS)
-private let reviewMargin: CGFloat = 12
+private let reviewMargin: CGFloat = 16
 #else
 private let reviewMargin: CGFloat = DS.phoneMargin
 #endif
 
 private struct OCRReviewStage: View {
     @Bindable var session: ScreenshotImportSession
-    let onSave: () -> Void
-    let onCancel: () -> Void
+    let activeHoldings: [Holding]
 
-    private var includedWithValues: Int {
-        session.holdings.filter { $0.include && (!$0.marketValue.isEmpty || (!$0.quantity.isEmpty && !$0.unitNAV.isEmpty)) }.count
+    @State private var showsPreview = false
+    @State private var showsIgnored = false
+    @State private var pickingDate = false
+
+    private var primaryIndices: [Int] {
+        session.holdings.indices.filter { idx in
+            !session.creationLocked || session.holdings[idx].matchedHoldingID != nil
+        }
     }
 
-    private var closingCount: Int {
-        let updated = session.matchedHoldingIDs
-        return session.missing.filter { $0.close && !updated.contains($0.id) }.count
+    private var ignoredIndices: [Int] {
+        guard session.creationLocked else { return [] }
+        return session.holdings.indices.filter { session.holdings[$0].matchedHoldingID == nil }
     }
 
     private var flaggedCount: Int {
         session.holdings.filter { $0.include && !$0.flaggedFields.isEmpty }.count
     }
 
+    private var currentImageBoxes: [CGRect] {
+        guard session.showBoxes else { return [] }
+        return session.holdings
+            .filter { $0.include && $0.imageIndex == session.currentImageIndex }
+            .map(\.sourceBox)
+    }
+
     var body: some View {
         #if os(macOS)
         HStack(spacing: 0) {
-            screenshotColumn
-                .padding(14)
-                .frame(width: 420)
-            Divider().overlay(DS.border)
+            if !session.images.isEmpty {
+                macScreenshotColumn
+                    .padding(14)
+                    .frame(width: 400)
+                Hairline()
+                    .frame(width: 0.5)
+            }
             resultsColumn
                 .frame(maxWidth: .infinity)
         }
         #else
-        VStack(spacing: 0) {
-            screenshotColumn
-                .padding(.horizontal, DS.phoneMargin)
-                .padding(.vertical, 12)
-                .frame(height: 280)
-            Divider().overlay(DS.border)
-            resultsColumn
-        }
+        resultsColumn
         #endif
     }
 
-    private var screenshotColumn: some View {
+    private var macScreenshotColumn: some View {
         VStack(spacing: 8) {
-            ScreenshotPane(image: session.images[min(session.currentImageIndex, session.images.count - 1)],
-                           boxes: session.showBoxes ? session.holdings.filter(\.include).map(\.sourceBox) : [])
+            if !session.images.isEmpty {
+                let safeIdx = max(0, min(session.currentImageIndex, session.images.count - 1))
+                ScreenshotPane(image: session.images[safeIdx], boxes: currentImageBoxes)
+            }
             HStack {
                 if session.images.count > 1 {
                     CapsuleSwitch(options: Array(0..<session.images.count),
                                   selection: $session.currentImageIndex) { trf("Image %d", $0 + 1) }
                 }
-                Toggle(tr("Show detections"), isOn: $session.showBoxes)
-                    .toggleStyle(LimeCheckboxStyle())
-                    .font(DS.caption)
-                    .foregroundStyle(DS.textSecondary)
                 Spacer()
+                PhoneChip(text: tr("Show detections"), symbol: nil, active: session.showBoxes) {
+                    session.showBoxes.toggle()
+                }
             }
-            .padding(.horizontal, 4)
         }
     }
 
     private var resultsColumn: some View {
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    DatePicker(tr("Valuation date"), selection: $session.valuationDate, displayedComponents: .date)
-                        .fixedSize()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Button {
+                        Haptics.light()
+                        pickingDate = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 12.5, weight: .medium))
+                            Text("\(tr("Valuation date")) · \(Fmt.compactDate(session.valuationDate))")
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        }
+                        .foregroundStyle(DS.textPrimary)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .surfaceCard(radius: 16)
+                    }
+                    .buttonStyle(PressOpacityButtonStyle())
+
                     Spacer()
+
+                    #if os(iOS)
+                    if !session.images.isEmpty {
+                        PhoneChip(
+                            text: showsPreview ? tr("Hide image") : tr("Preview"),
+                            symbol: showsPreview ? "chevron.up" : "photo",
+                            active: showsPreview
+                        ) {
+                            withAnimation(.snappy(duration: 0.22)) { showsPreview.toggle() }
+                        }
+                    }
+                    #endif
                 }
-                .font(DS.caption)
-                .padding(.horizontal, reviewMargin)
-                .padding(.vertical, 12)
+
+                #if os(iOS)
+                if showsPreview, !session.images.isEmpty {
+                    let safeIdx = max(0, min(session.currentImageIndex, session.images.count - 1))
+                    VStack(spacing: 8) {
+                        ScreenshotPane(image: session.images[safeIdx], boxes: currentImageBoxes)
+                            .frame(height: 240)
+                        HStack {
+                            if session.images.count > 1 {
+                                CapsuleSwitch(options: Array(0..<session.images.count),
+                                              selection: $session.currentImageIndex, compact: true) {
+                                    trf("Image %d", $0 + 1)
+                                }
+                            }
+                            Spacer()
+                            PhoneChip(text: tr("Show detections"), symbol: nil, active: session.showBoxes) {
+                                session.showBoxes.toggle()
+                            }
+                        }
+                    }
+                    .transition(.opacity)
+                }
+                #endif
 
                 if flaggedCount > 0 {
                     IssueBanner(issue: DataQualityIssue(
-                        severity: .warning, icon: "eye.trianglebadge.exclamationmark",
-                        message: tr("Low-confidence fields (amber) — verify against the screenshot before saving.")))
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 6)
+                        severity: .warning,
+                        icon: "eye.trianglebadge.exclamationmark",
+                        message: tr("Low-confidence fields (amber) — verify against the screenshot before saving.")
+                    ))
                 }
 
-                Divider().overlay(DS.border)
+                if !session.accountTotalText.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sum")
+                            .font(.system(size: 13).monospacedDigit())
+                            .foregroundStyle(DS.textSecondary)
+                        Text(tr("Account total detected:"))
+                            .font(DS.caption)
+                            .foregroundStyle(DS.textSecondary)
+                        Text("\(Fmt.symbol(for: session.accountTotalCurrency))\(session.accountTotalText)")
+                            .font(DS.moneySmall)
+                            .foregroundStyle(DS.textPrimary)
+                        if let checksum = session.checksum {
+                            Image(systemName: checksum.matches ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(checksum.matches ? FlowPalette.income : DS.warning)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .surfaceCard(radius: DS.radiusInner)
+                }
 
-                ScrollView {
-                    VStack(spacing: 10) {
-                        if !session.accountTotalText.isEmpty {
-                            HStack(spacing: 8) {
-                                Image(systemName: "sum")
-                                    .font(.system(size: 13.5).monospacedDigit())
-                                    .foregroundStyle(DS.finBlue)
-                                Text(tr("Account total detected:"))
-                                    .font(DS.caption)
+                if primaryIndices.isEmpty && !ignoredIndices.isEmpty {
+                    EmptyStateView(
+                        icon: "link.badge.plus",
+                        title: tr("No holdings matched automatically"),
+                        subtitle: tr("Link a recognized row below to one of your holdings to update its price.")
+                    )
+                    .surfaceCard(radius: DS.radiusCard)
+                }
+
+                ForEach(primaryIndices, id: \.self) { idx in
+                    DraftCard(
+                        holding: $session.holdings[idx],
+                        creationLocked: session.creationLocked,
+                        activeHoldings: activeHoldings,
+                        onLink: { target in
+                            session.linkHolding(session.holdings[idx].id, to: target)
+                        }
+                    )
+                }
+
+                if !ignoredIndices.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            Haptics.selection()
+                            withAnimation(.snappy(duration: 0.2)) { showsIgnored.toggle() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(DS.textTertiary)
+                                Text(trf("Ignored (not in Portfolio) · %d", ignoredIndices.count))
+                                    .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(DS.textSecondary)
-                                Text("\(Fmt.symbol(for: session.accountTotalCurrency))\(session.accountTotalText)")
-                                    .font(DS.moneySmall)
-                                    .foregroundStyle(DS.textPrimary)
-                                if let checksum = session.checksum {
-                                    if checksum.matches {
-                                        Label(tr("matches the rows"), systemImage: "checkmark.circle.fill")
-                                            .font(DS.caption)
-                                            .foregroundStyle(DS.positive)
-                                    } else {
-                                        Label(trf("rows add up to %@ — a row may be missing or misread",
-                                                  Fmt.money(checksum.rowsSum, session.accountTotalCurrency)),
-                                              systemImage: "exclamationmark.triangle.fill")
-                                            .font(DS.caption)
-                                            .foregroundStyle(DS.warning)
-                                            .lineLimit(2)
-                                    }
-                                }
                                 Spacer()
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(DS.textTertiary)
+                                    .rotationEffect(.degrees(showsIgnored ? 0 : -90))
                             }
                             .padding(.horizontal, 4)
+                            .frame(height: 32)
+                            .contentShape(Rectangle())
                         }
-                        ForEach($session.holdings) { $holding in
-                            DraftCard(holding: $holding)
-                        }
-                        MissingHoldingsCard(session: session)
-                        if session.holdings.isEmpty {
-                            Text(tr("No holdings parsed — check the screenshot shows the holdings list."))
-                                .font(DS.body)
-                                .foregroundStyle(DS.textTertiary)
-                                .padding(.top, 30)
+                        .buttonStyle(PressOpacityButtonStyle())
+
+                        if showsIgnored || primaryIndices.isEmpty {
+                            ForEach(ignoredIndices, id: \.self) { idx in
+                                DraftCard(
+                                    holding: $session.holdings[idx],
+                                    creationLocked: true,
+                                    activeHoldings: activeHoldings,
+                                    onLink: { target in
+                                        session.linkHolding(session.holdings[idx].id, to: target)
+                                    }
+                                )
+                            }
                         }
                     }
-                    .padding(.horizontal, reviewMargin)
-                    .padding(.vertical, 12)
                 }
-                .scrollDismissesKeyboard(.interactively)
 
-                Divider().overlay(DS.border)
-                HStack {
-                    Spacer()
-                    Button(tr("Cancel"), action: onCancel)
-                        .buttonStyle(GhostButtonStyle())
-                    Button(trf("Save %d holdings", includedWithValues), action: onSave)
-                        .buttonStyle(AccentButtonStyle())
-                        .disabled(includedWithValues == 0 && closingCount == 0)
-                        .keyboardShortcut(.defaultAction)
+                if !session.creationLocked {
+                    MissingHoldingsCard(session: session)
                 }
-                .padding(.horizontal, reviewMargin)
-                .padding(.vertical, 12)
             }
+            .padding(.horizontal, reviewMargin)
+            .padding(.bottom, 28)
+        }
+        .scrollIndicators(.hidden)
+        .sheet(isPresented: $pickingDate) {
+            DateQuickSheet(title: tr("Valuation date"), date: $session.valuationDate, includesTime: false)
+                #if os(iOS)
+                .presentationDetents([.height(470), .large])
+                .presentationDragIndicator(.visible)
+                #endif
+        }
     }
 }
 
@@ -393,7 +592,7 @@ private struct ScreenshotPane: View {
         GeometryReader { geo in
             let fitted = fittedRect(imageSize: image.size, in: geo.size)
             ZStack(alignment: .topLeading) {
-                Color.black.opacity(0.25)
+                Color.black.opacity(0.18)
                 Image(platformImage: image)
                     .resizable()
                     .interpolation(.high)
@@ -402,7 +601,7 @@ private struct ScreenshotPane: View {
                 ForEach(Array(boxes.enumerated()), id: \.offset) { _, box in
                     RoundedRectangle(cornerRadius: 3)
                         .strokeBorder(DS.accent.opacity(0.85), lineWidth: 1.2)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(DS.accent.opacity(0.07)))
+                        .background(RoundedRectangle(cornerRadius: 3).fill(DS.accent.opacity(0.08)))
                         .frame(width: max(4, box.width * fitted.width),
                                height: max(4, box.height * fitted.height))
                         .offset(x: fitted.minX + box.minX * fitted.width,
@@ -410,8 +609,8 @@ private struct ScreenshotPane: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DS.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous).strokeBorder(DS.border.opacity(0.6), lineWidth: 0.5))
     }
 
     private func fittedRect(imageSize: CGSize, in container: CGSize) -> CGRect {
@@ -432,172 +631,331 @@ private struct MissingHoldingsCard: View {
         if session.missing.contains(where: { !updated.contains($0.id) }) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(tr("Not in this screenshot"))
-                    .font(.system(size: 14, weight: .regular).monospacedDigit())
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
                     .foregroundStyle(DS.textPrimary)
                 Text(tr("Tick the ones you no longer hold. They are marked as sold on the valuation date; their history is kept."))
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(DS.textTertiary)
-                ForEach($session.missing) { $item in
-                    if !updated.contains(item.id) {
-                        HStack(spacing: 8) {
-                            Toggle("", isOn: $item.close)
-                                .toggleStyle(LimeCheckboxStyle())
-                                .labelsHidden()
-                            Text(item.label)
-                                .font(DS.body)
-                                .foregroundStyle(DS.textPrimary)
-                                .lineLimit(1)
-                            Spacer()
-                            Text(item.lastValue)
-                                .font(DS.moneySmall)
-                                .foregroundStyle(DS.textSecondary)
+                FormCard {
+                    ForEach(Array(session.missing.indices), id: \.self) { idx in
+                        if !updated.contains(session.missing[idx].id) {
+                            Button {
+                                Haptics.selection()
+                                session.missing[idx].close.toggle()
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: session.missing[idx].close ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 18))
+                                        .foregroundStyle(session.missing[idx].close ? DS.accentText : DS.textTertiary)
+                                    Text(session.missing[idx].label)
+                                        .font(.system(size: 14.5, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(DS.textPrimary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text(session.missing[idx].lastValue)
+                                        .font(DS.moneySmall)
+                                        .foregroundStyle(DS.textSecondary)
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 46)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(RowPressButtonStyle())
                         }
                     }
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(DS.bgSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DS.border, lineWidth: 1))
+            .padding(.top, 4)
         }
     }
 }
 
 private struct DraftCard: View {
     @Binding var holding: ScreenshotImportSession.EditableHolding
-    #if os(macOS)
-    private static let fieldColumns = 3
-    #else
-    private static let fieldColumns = 2
-    #endif
+    let creationLocked: Bool
+    let activeHoldings: [Holding]
+    let onLink: (Holding) -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                Toggle("", isOn: $holding.include)
-                    .toggleStyle(LimeCheckboxStyle())
-                    .labelsHidden()
-                TextField(holding.platform == .binance ? tr("Asset name") : tr("Fund name"), text: $holding.name)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 15, weight: .regular).monospacedDigit())
-                    .foregroundStyle(DS.textPrimary)
-                flaggedIcon("name")
-                TextField(tr("Code"), text: $holding.code)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13.5).monospacedDigit())
-                    .foregroundStyle(DS.textSecondary)
-                    .frame(width: 64)
-                Spacer()
-                if let reason = holding.excludedReason {
-                    Text(reason)
-                        .font(.system(size: 12, weight: .regular).monospacedDigit())
-                        .foregroundStyle(DS.textSecondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(DS.textSecondary.opacity(0.12))
-                        .clipShape(Capsule())
-                        .help("Stablecoins are cash, not positions — tick the box to import anyway")
-                }
-                if let matched = holding.matchedLabel {
-                    chip(icon: "link",
-                         text: "\(tr(holding.reopens ? "reopens" : "updates")) \(matched)",
-                         color: DS.finBlue)
-                        .help(tr("Matched an existing holding — this valuation will be added to it"))
-                } else {
-                    if let suggested = holding.suggestedLabel {
-                        Button {
-                            holding.matchedHoldingID = holding.suggestedHoldingID
-                            holding.matchedLabel = suggested
-                            holding.suggestedHoldingID = nil
-                            holding.suggestedLabel = nil
-                        } label: {
-                            chip(icon: "questionmark.circle", text: trf("Same as %@?", suggested), color: DS.warning)
-                        }
-                        .buttonStyle(.plain)
-                        .help(tr("Similar name, not identical. Click to update that holding instead of adding a new one."))
-                    }
-                    Text(tr("new"))
-                        .font(.system(size: 12, weight: .regular).monospacedDigit())
-                        .foregroundStyle(DS.positive)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(DS.positive.opacity(0.12))
-                        .clipShape(Capsule())
-                }
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: Self.fieldColumns), spacing: 8) {
-                let sym = holding.currencySymbol
-                if holding.platform == .binance {
-                    fieldEditor("value \(sym)", $holding.marketValue, key: "marketValue")
-                    fieldEditor("PNL \(sym)", $holding.profit, key: "profit")
-                    fieldEditor("total cost \(sym)", $holding.costBasis, key: "costBasis")
-                    fieldEditor("amount", $holding.quantity, key: "quantity")
-                    fieldEditor("price \(sym)", $holding.unitNAV, key: "unitNAV")
-                    fieldEditor("return %", $holding.returnRatePercent, key: "returnRatePercent")
-                } else {
-                    fieldEditor("持有金额 · value \(sym)", $holding.marketValue, key: "marketValue")
-                    fieldEditor("持有收益 · profit \(sym)", $holding.profit, key: "profit")
-                    fieldEditor("收益率 · return %", $holding.returnRatePercent, key: "returnRatePercent")
-                    fieldEditor("份额 · units", $holding.quantity, key: "quantity")
-                    fieldEditor("净值 · NAV", $holding.unitNAV, key: "unitNAV")
-                    fieldEditor("成本 · cost \(sym)", $holding.costBasis, key: "costBasis")
-                }
-            }
-        }
-        .padding(12)
-        .background(DS.bgSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(DS.border, lineWidth: 1))
-        .opacity(holding.include ? 1 : 0.45)
+    private enum EditField: String, Identifiable {
+        case value, nav, quantity, profit, cost
+        var id: String { rawValue }
     }
 
-    private func chip(icon: String, text: String, color: Color) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 11).monospacedDigit())
-            Text(text)
-                .font(.system(size: 12).monospacedDigit())
-                .lineLimit(1)
+    @State private var expanded = false
+    @State private var activeField: EditField?
+
+    private var isLockedUnmatched: Bool {
+        creationLocked && holding.matchedHoldingID == nil
+    }
+
+    private func parsed(_ text: String) -> Decimal? {
+        AlipayScreenshotParser.extractNumber(text)?.value
+    }
+
+    private func format(_ value: Decimal?, scale: Int = 2) -> String {
+        guard let value else { return "" }
+        return NSDecimalNumber(decimal: value.rounded(scale)).stringValue
+    }
+
+    private var displayValueText: String {
+        if let mv = parsed(holding.marketValue) {
+            return Fmt.money(mv, holding.effectiveCurrencyCode, maskable: false)
         }
-        .foregroundStyle(color)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2.5)
-        .background(color.opacity(0.12))
-        .clipShape(Capsule())
+        if let nav = parsed(holding.unitNAV) {
+            return "\(tr("Unit price")) \(Fmt.money(nav, holding.effectiveCurrencyCode, maskable: false))"
+        }
+        return tr("Set value")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                if !isLockedUnmatched {
+                    Button {
+                        Haptics.selection()
+                        holding.include.toggle()
+                    } label: {
+                        Image(systemName: holding.include ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 20))
+                            .foregroundStyle(holding.include ? DS.accent : DS.textTertiary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressOpacityButtonStyle())
+                }
+
+                AssetIcon(name: holding.name, symbol: holding.code, color: DS.accent, size: 34)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Text(holding.name)
+                            .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(DS.textPrimary)
+                            .lineLimit(1)
+                        if !holding.flaggedFields.isEmpty {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DS.warning)
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        if let matched = holding.matchedLabel {
+                            Menu {
+                                linkMenuItems
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "link")
+                                        .font(.system(size: 10, weight: .semibold))
+                                    Text(matched)
+                                        .lineLimit(1)
+                                }
+                                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(FlowPalette.income)
+                            }
+                            .buttonStyle(.plain)
+                        } else if let suggested = holding.suggestedLabel, let sid = holding.suggestedHoldingID,
+                                  let target = activeHoldings.first(where: { $0.id == sid }) {
+                            Button {
+                                Haptics.selection()
+                                onLink(target)
+                            } label: {
+                                TagChip(text: trf("Same as %@?", suggested), color: DS.warning)
+                            }
+                            .buttonStyle(PressOpacityButtonStyle())
+                        } else if !activeHoldings.isEmpty {
+                            Menu {
+                                linkMenuItems
+                            } label: {
+                                TagChip(text: tr("Link to holding…"), color: DS.accentText)
+                            }
+                            .buttonStyle(.plain)
+                        } else if !creationLocked {
+                            TagChip(text: tr("new"), color: FlowPalette.income)
+                        }
+
+                        if let reason = holding.excludedReason {
+                            TagChip(text: reason, color: DS.textSecondary)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                Button {
+                    Haptics.light()
+                    activeField = .value
+                } label: {
+                    Text(displayValueText)
+                        .font(DS.money(15, weight: .semibold))
+                        .foregroundStyle(parsed(holding.marketValue) != nil ? DS.textPrimary : DS.accentText)
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(DS.tile)
+                        .clipShape(RoundedRectangle(cornerRadius: DS.radiusControl, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DS.radiusControl, style: .continuous)
+                                .strokeBorder(holding.flaggedFields.contains("marketValue") ? DS.warning : .clear, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(PressOpacityButtonStyle())
+
+                Button {
+                    Haptics.selection()
+                    withAnimation(.snappy(duration: 0.18)) { expanded.toggle() }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(DS.textTertiary)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                        .frame(width: 28, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressOpacityButtonStyle())
+            }
+
+            if expanded {
+                VStack(spacing: 0) {
+                    Hairline()
+                    detailRow(tr("Value"), value: parsed(holding.marketValue).map { Fmt.money($0, holding.effectiveCurrencyCode, maskable: false) },
+                              flagged: holding.flaggedFields.contains("marketValue")) { activeField = .value }
+                    Hairline()
+                    detailRow(tr("Unit price"), value: parsed(holding.unitNAV).map { Fmt.money($0, holding.effectiveCurrencyCode, maskable: false) },
+                              flagged: holding.flaggedFields.contains("unitNAV")) { activeField = .nav }
+                    Hairline()
+                    detailRow(tr("Quantity"), value: parsed(holding.quantity).map(Fmt.quantity),
+                              flagged: holding.flaggedFields.contains("quantity")) { activeField = .quantity }
+                    Hairline()
+                    detailRow(tr("Unrealized P/L"), value: parsed(holding.profit).map { Fmt.money($0, holding.effectiveCurrencyCode, showSign: true, maskable: false) },
+                              flagged: holding.flaggedFields.contains("profit")) { activeField = .profit }
+                    Hairline()
+                    detailRow(tr("Cost basis"), value: parsed(holding.costBasis).map { Fmt.money($0, holding.effectiveCurrencyCode, maskable: false) },
+                              flagged: holding.flaggedFields.contains("costBasis")) { activeField = .cost }
+                }
+            }
+        }
+        .padding(14)
+        .surfaceCard(radius: DS.radiusCard)
+        .opacity(holding.include || isLockedUnmatched ? 1 : 0.5)
+        .sheet(item: $activeField) { field in
+            switch field {
+            case .value:
+                AmountPadSheet(
+                    title: tr("Value"),
+                    subtitle: holding.name,
+                    currency: holding.effectiveCurrencyCode,
+                    initial: parsed(holding.marketValue),
+                    allowsZero: true,
+                    allowsEmpty: true
+                ) { holding.marketValue = format($0); holding.flaggedFields.remove("marketValue") }
+                #if os(iOS)
+                .presentationDetents([.height(440)])
+                .presentationDragIndicator(.visible)
+                #endif
+            case .nav:
+                AmountPadSheet(
+                    title: tr("Unit price"),
+                    subtitle: holding.name,
+                    currency: holding.effectiveCurrencyCode,
+                    maxDecimals: 6,
+                    initial: parsed(holding.unitNAV),
+                    allowsZero: false,
+                    allowsEmpty: true
+                ) { holding.unitNAV = format($0, scale: 6); holding.flaggedFields.remove("unitNAV") }
+                #if os(iOS)
+                .presentationDetents([.height(440)])
+                .presentationDragIndicator(.visible)
+                #endif
+            case .quantity:
+                AmountPadSheet(
+                    title: tr("Quantity"),
+                    subtitle: holding.name,
+                    currency: "",
+                    plainNumber: true,
+                    maxDecimals: 6,
+                    initial: parsed(holding.quantity),
+                    allowsZero: true,
+                    allowsEmpty: true
+                ) { holding.quantity = format($0, scale: 6); holding.flaggedFields.remove("quantity") }
+                #if os(iOS)
+                .presentationDetents([.height(440)])
+                .presentationDragIndicator(.visible)
+                #endif
+            case .profit:
+                AmountPadSheet(
+                    title: tr("Unrealized P/L"),
+                    subtitle: holding.name,
+                    currency: holding.effectiveCurrencyCode,
+                    initial: parsed(holding.profit),
+                    allowsZero: true,
+                    allowsNegative: true,
+                    allowsEmpty: true
+                ) { holding.profit = format($0); holding.flaggedFields.remove("profit") }
+                #if os(iOS)
+                .presentationDetents([.height(440)])
+                .presentationDragIndicator(.visible)
+                #endif
+            case .cost:
+                AmountPadSheet(
+                    title: tr("Cost basis"),
+                    subtitle: holding.name,
+                    currency: holding.effectiveCurrencyCode,
+                    initial: parsed(holding.costBasis),
+                    allowsZero: true,
+                    allowsEmpty: true
+                ) { holding.costBasis = format($0); holding.flaggedFields.remove("costBasis") }
+                #if os(iOS)
+                .presentationDetents([.height(440)])
+                .presentationDragIndicator(.visible)
+                #endif
+            }
+        }
     }
 
     @ViewBuilder
-    private func flaggedIcon(_ key: String) -> some View {
-        if holding.flaggedFields.contains(key) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11.5).monospacedDigit())
-                .foregroundStyle(DS.warning)
-                .help("Low OCR confidence — verify against the screenshot")
+    private var linkMenuItems: some View {
+        ForEach(activeHoldings) { target in
+            Button {
+                Haptics.selection()
+                onLink(target)
+            } label: {
+                let title = ScreenshotImportSession.label(target)
+                if holding.matchedHoldingID == target.id {
+                    Label(title, systemImage: "checkmark")
+                } else {
+                    Text(title)
+                }
+            }
         }
     }
 
-    private func fieldEditor(_ label: String, _ text: Binding<String>, key: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                Text(label)
-                    .font(.system(size: 12).monospacedDigit())
+    private func detailRow(_ label: String, value: String?, flagged: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            HStack {
+                HStack(spacing: 4) {
+                    Text(label)
+                        .font(.system(size: 13.5).monospacedDigit())
+                        .foregroundStyle(DS.textSecondary)
+                    if flagged {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DS.warning)
+                    }
+                }
+                Spacer()
+                Text(value ?? "—")
+                    .font(.system(size: 14, weight: value == nil ? .regular : .medium).monospacedDigit())
+                    .foregroundStyle(value == nil ? DS.textTertiary : DS.textPrimary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(DS.textTertiary)
-                flaggedIcon(key)
             }
-            TextField("—", text: text)
-                .textFieldStyle(.plain)
-                .signedAmountKeyboard()
-                .font(DS.moneySmall)
-                .foregroundStyle(DS.textPrimary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(DS.bgElevated)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(holding.flaggedFields.contains(key) ? DS.warning.opacity(0.7) : .clear, lineWidth: 1)
-                )
+            .frame(height: 40)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(RowPressButtonStyle())
     }
 }

@@ -188,6 +188,7 @@ struct QuickEntryView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Account.createdAt) private var allAccounts: [Account]
+    @Query(sort: \RecordPreset.createdAt) private var allPresets: [RecordPreset]
 
     private static let kinds: [TransactionKind] = [.expense, .income, .transfer]
 
@@ -199,6 +200,8 @@ struct QuickEntryView: View {
     @State private var date: Date
     @State private var accountID: UUID?
     @State private var transferAccountID: UUID?
+    @State private var arrivedAmount: Decimal? = nil
+    @State private var editingArrived = false
     @State private var showsDate = false
     @State private var claim = false
     @State private var excluded = false
@@ -230,6 +233,7 @@ struct QuickEntryView: View {
     private var accounts: [Account] { allAccounts.filter { $0.isLedgerAccount && !$0.isArchived } }
     private var account: Account? { accounts.first { $0.id == accountID } }
     private var transferAccount: Account? { accounts.first { $0.id == transferAccountID } }
+    private var templates: [RecordPreset] { allPresets.filter { $0.schedule == nil } }
     private var names: [String] { stats.categories[kind] ?? [] }
     private func subs(_ parent: String) -> [String] { stats.subcategories[kind]?[parent] ?? [] }
 
@@ -271,15 +275,30 @@ struct QuickEntryView: View {
             noteFocused = false
             category = ""
             subcategory = ""
+            arrivedAmount = nil
             accountID = DefaultAccounts.pick(for: kind, among: accounts, lastUsed: stats.lastAccount[kind])
             if kind == .transfer { ensureTransferTarget() }
         }
         .sheet(isPresented: $showsDate) {
-            EntryDateSheet(date: $date)
+            DateQuickSheet(date: $date)
                 #if os(iOS)
                 .presentationDetents([.height(540), .large])
                 .presentationDragIndicator(.visible)
                 #endif
+        }
+        .sheet(isPresented: $editingArrived) {
+            AmountPadSheet(
+                title: tr("Arrived"),
+                subtitle: transferAccount?.name,
+                currency: transferAccount?.currencyCode ?? "CNY",
+                initial: arrivedAmount,
+                allowsZero: false,
+                allowsEmpty: true
+            ) { arrivedAmount = $0 }
+            #if os(iOS)
+            .presentationDetents([.height(440)])
+            .presentationDragIndicator(.visible)
+            #endif
         }
         .sheet(item: $picking) { slot in
             AccountPickerSheet(title: slot == .to ? tr("To") : (kind == .transfer ? tr("From") : tr("Account")),
@@ -609,14 +628,31 @@ struct QuickEntryView: View {
             .accessibilityLabel(tr("Swap accounts"))
             accountMenu(title: tr("To"), slot: .to, selection: transferAccountID)
             if let from = account, let to = transferAccount, from.currencyCode != to.currencyCode {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.left.arrow.right.circle")
-                        .font(.system(size: 13))
-                    Text("\(from.currencyCode) → \(to.currencyCode)")
-                        .font(.system(size: 13).monospacedDigit())
+                Button {
+                    noteFocused = false
+                    Haptics.light()
+                    editingArrived = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.left.arrow.right.circle")
+                            .font(.system(size: 14))
+                            .foregroundStyle(DS.accentText)
+                        Text("\(tr("Arrived")) (\(to.currencyCode))")
+                            .font(.system(size: 14.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(DS.textSecondary)
+                        Spacer()
+                        Text(arrivedAmount.map { Fmt.money($0, to.currencyCode, maskable: false) } ?? tr("Optional"))
+                            .font(.system(size: 15, weight: arrivedAmount == nil ? .regular : .semibold).monospacedDigit())
+                            .foregroundStyle(arrivedAmount == nil ? DS.textTertiary : DS.textPrimary)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(DS.textTertiary)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 48)
+                    .surfaceCard(radius: DS.radiusInner)
                 }
-                .foregroundStyle(DS.textSecondary)
-                .padding(.top, 2)
+                .buttonStyle(PressOpacityButtonStyle(scale: 0.98))
             }
         }
         .padding(.horizontal, Self.margin)
@@ -702,8 +738,49 @@ struct QuickEntryView: View {
                     }
                 }
                 .buttonStyle(PressOpacityButtonStyle())
+
+                if !templates.isEmpty {
+                    Menu {
+                        ForEach(templates) { tpl in
+                            Button {
+                                applyTemplate(tpl)
+                            } label: {
+                                Text("\(tpl.name) · \(Fmt.money(tpl.amount, tpl.currencyCode))")
+                            }
+                        }
+                    } label: {
+                        EntryChip(text: tr("Template")) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(DS.textSecondary)
+                        }
+                    }
+                    .buttonStyle(PressOpacityButtonStyle())
+                }
             }
             .padding(.horizontal, Self.margin)
+        }
+    }
+
+    private func applyTemplate(_ tpl: RecordPreset) {
+        noteFocused = false
+        Haptics.selection()
+        let nextKind: TransactionKind = (tpl.kind == .transfer || tpl.kind == .liabilityPayment) ? .transfer : tpl.kind
+        kind = nextKind
+        category = tpl.category
+        subcategory = tpl.subcategory
+        if let aid = tpl.accountID, accounts.contains(where: { $0.id == aid }) {
+            accountID = aid
+        }
+        if let tid = tpl.transferAccountID, accounts.contains(where: { $0.id == tid }) {
+            transferAccountID = tid
+        }
+        if tpl.amount > 0 {
+            input.set(amount: tpl.amount)
+            input.replacesOnType = true
+        }
+        if !tpl.note.isEmpty {
+            input.note = tpl.note
         }
     }
 
@@ -734,9 +811,15 @@ struct QuickEntryView: View {
             showHint(tr("Select a category"))
             return
         }
+        let targetAccount = accounts.first { $0.id == transferAccountID }
+        let crossCurrencyArrived: Decimal? = {
+            guard kind == .transfer, let from = account, let to = targetAccount,
+                  from.currencyCode != to.currencyCode else { return nil }
+            return arrivedAmount
+        }()
         let values = (date: date, kind: kind, account: account, category: category, subcategory: subcategory,
                       note: input.note.trimmingCharacters(in: .whitespaces), claim: claim, excluded: excluded,
-                      target: accounts.first { $0.id == transferAccountID })
+                      target: targetAccount, arrived: crossCurrencyArrived)
         let context = context
         let container = context.container
         let commit = {
@@ -744,12 +827,13 @@ struct QuickEntryView: View {
                                      currencyCode: values.account?.currencyCode ?? "CNY",
                                      category: values.kind == .transfer ? "Transfer" : values.category,
                                      subcategory: values.kind == .transfer ? "" : values.subcategory,
-                                     note: values.note,
-                                     account: values.account,
-                                     transferAccount: values.kind == .transfer ? values.target : nil)
+                                     note: values.note)
             if values.kind == .expense && values.claim { record.claimStatus = .pending }
             if values.kind != .transfer && values.excluded { record.excludeFromStats = true }
+            record.transferAmount = values.arrived
             context.insert(record)
+            record.account = values.account
+            record.transferAccount = values.kind == .transfer ? values.target : nil
             PerfLog.time("entry.save") { try? context.save() }
             Task { _ = await EntryStats.refresh(container) }
         }
@@ -766,6 +850,7 @@ struct QuickEntryView: View {
             savedCount += 1
             withAnimation(.snappy(duration: 0.22)) { input.expression = "" }
             input.note = ""
+            arrivedAmount = nil
             claim = false
             excluded = false
             commit()
