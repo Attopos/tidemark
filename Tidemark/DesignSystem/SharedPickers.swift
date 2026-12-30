@@ -373,16 +373,23 @@ struct CategoryGridPicker: View {
         }
     }
 
+    private func presentEditor(_ target: CategoryEditTarget) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            editingTarget = target
+        }
+    }
+
     @ViewBuilder
     private func modifyMenu(name: String, parent: String) -> some View {
         Button {
-            editingTarget = CategoryEditTarget(kind: kind, name: name, parent: parent, isNew: false)
+            presentEditor(CategoryEditTarget(kind: kind, name: name, parent: parent, isNew: false))
         } label: {
             Label(tr("Modify"), systemImage: "pencil")
         }
         if parent.isEmpty {
             Button {
-                editingTarget = CategoryEditTarget(kind: kind, name: "", parent: name, isNew: true)
+                presentEditor(CategoryEditTarget(kind: kind, name: "", parent: name, isNew: true))
             } label: {
                 Label(tr("Add subcategory"), systemImage: "plus.circle")
             }

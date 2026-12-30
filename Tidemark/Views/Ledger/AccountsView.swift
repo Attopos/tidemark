@@ -193,7 +193,7 @@ struct AccountsView: View {
                 let isDebtGroup = group == .credit || group == .payable
                 let total = members.filter { $0.includeInNetWorth && !$0.isArchived }
                     .reduce(Decimal(0)) { $0 + baseValue($1, snapshot) }
-                let displayTotal = isDebtGroup ? Swift.max(0, -total) : total
+                let displayTotal = isDebtGroup ? -total : total
                 let folded = collapsed.contains(group.rawValue)
                 VStack(alignment: .leading, spacing: 8) {
                     Button {
@@ -256,7 +256,7 @@ struct AccountsView: View {
         let selected = selectedID == account.id
         let balance = snapshot.balances[account.id] ?? 0
         let isDebt = account.group == .credit || account.group == .payable
-        let owed = Swift.max(0, -balance)
+        let owed = -balance
         return Button {
             Haptics.light()
             selectedID = selected ? nil : account.id
@@ -342,7 +342,7 @@ struct AccountsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
                     StatTile(title: isDebt ? tr("Owed") : tr("Balance"),
-                             value: isDebt ? Swift.max(0, -balance) : balance,
+                             value: isDebt ? -balance : balance,
                              code: account.currencyCode)
                     StatTile(title: tr("Records"), value: Decimal(records.count), code: "", isCount: true)
                 }
@@ -364,7 +364,7 @@ private struct AccountDetailSheet: View {
     @State private var editingRecord: Transaction?
 
     private var isDebt: Bool { account.group == .credit || account.group == .payable }
-    private var displayBalance: Decimal { isDebt ? Swift.max(0, -balance) : balance }
+    private var displayBalance: Decimal { isDebt ? -balance : balance }
 
     var body: some View {
         if account.isDeleted || account.modelContext == nil {
@@ -565,7 +565,7 @@ struct ReconcileSheet: View {
                 currency: account.currencyCode,
                 initial: values[account.id] ?? current,
                 allowsZero: true,
-                allowsNegative: !isDebt(account)
+                allowsNegative: true
             ) { entered in
                 if let entered {
                     values[account.id] = entered

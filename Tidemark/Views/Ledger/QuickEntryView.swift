@@ -502,18 +502,25 @@ struct QuickEntryView: View {
         #endif
     }
 
+    private func presentCategoryEditor(_ target: CategoryEditTarget) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            editingCategory = target
+        }
+    }
+
     @ViewBuilder
     private func modifyMenu(name: String, parent: String) -> some View {
         Button {
             noteFocused = false
-            editingCategory = CategoryEditTarget(kind: kind, name: name, parent: parent, isNew: false)
+            presentCategoryEditor(CategoryEditTarget(kind: kind, name: name, parent: parent, isNew: false))
         } label: {
             Label(tr("Modify"), systemImage: "pencil")
         }
         if parent.isEmpty {
             Button {
                 noteFocused = false
-                editingCategory = CategoryEditTarget(kind: kind, name: "", parent: name, isNew: true)
+                presentCategoryEditor(CategoryEditTarget(kind: kind, name: "", parent: name, isNew: true))
             } label: {
                 Label(tr("Add subcategory"), systemImage: "plus.circle")
             }
